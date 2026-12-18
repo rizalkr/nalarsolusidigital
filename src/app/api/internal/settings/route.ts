@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { validateInternalApiKey } from '@/lib/admin/api-auth';
 import { updateOperationalSettings, getOperationalSettings } from '@/lib/admin/leads/repository';
 import { SETTINGS_LIMITS } from '@/lib/admin/leads/constants';
+import { normalizeLeadEmail } from '@/lib/admin/leads/rules';
 import { OperationalSettings } from '@/lib/admin/leads/types';
 
 export const dynamic = 'force-dynamic';
@@ -50,53 +51,55 @@ export async function PATCH(req: NextRequest) {
 
     const updates: Partial<OperationalSettings> = {};
 
-    // Validate maxDailySlots if present in request body
-    if ('maxDailySlots' in body) {
-      const val = body.maxDailySlots;
-      if (
-        typeof val !== 'number' ||
-        !Number.isInteger(val) ||
-        val < SETTINGS_LIMITS.maxDailySlots.min ||
-        val > SETTINGS_LIMITS.maxDailySlots.max
-      ) {
+    const intFields = [
+      { key: 'maxDailySlots', limits: SETTINGS_LIMITS.maxDailySlots },
+      { key: 'waAccounts', limits: SETTINGS_LIMITS.waAccounts },
+      { key: 'maxDailyEmailSlots', limits: SETTINGS_LIMITS.maxDailyEmailSlots },
+      { key: 'emailAccounts', limits: SETTINGS_LIMITS.emailAccounts },
+    ] as const;
+
+    for (const { key, limits } of intFields) {
+      if (key in body) {
+        const val = body[key];
+        if (
+          typeof val !== 'number' ||
+          !Number.isInteger(val) ||
+          val < limits.min ||
+          val > limits.max
+        ) {
+          return NextResponse.json(
+            {
+              ok: false,
+              error: `Field "${key}" must be an integer between ${limits.min} and ${limits.max}.`,
+            },
+            { status: 400 }
+          );
+        }
+        updates[key] = val;
+      }
+    }
+
+    if ('emailSenderAddress' in body) {
+      const val = body.emailSenderAddress;
+      const normalized = typeof val === 'string' ? normalizeLeadEmail(val) : null;
+      if (!normalized) {
         return NextResponse.json(
           {
             ok: false,
-            error: `Field "maxDailySlots" must be an integer between ${SETTINGS_LIMITS.maxDailySlots.min} and ${SETTINGS_LIMITS.maxDailySlots.max}.`,
+            error: 'Field "emailSenderAddress" must be a valid email address.',
           },
           { status: 400 }
         );
       }
-      updates.maxDailySlots = val;
+      updates.emailSenderAddress = normalized;
     }
 
-    // Validate waAccounts if present in request body
-    if ('waAccounts' in body) {
-      const val = body.waAccounts;
-      if (
-        typeof val !== 'number' ||
-        !Number.isInteger(val) ||
-        val < SETTINGS_LIMITS.waAccounts.min ||
-        val > SETTINGS_LIMITS.waAccounts.max
-      ) {
-        return NextResponse.json(
-          {
-            ok: false,
-            error: `Field "waAccounts" must be an integer between ${SETTINGS_LIMITS.waAccounts.min} and ${SETTINGS_LIMITS.waAccounts.max}.`,
-          },
-          { status: 400 }
-        );
-      }
-      updates.waAccounts = val;
-    }
-
-    // Require at least one valid recognized field
     if (Object.keys(updates).length === 0) {
       return NextResponse.json(
         {
           ok: false,
           error:
-            'No valid operational settings provided. Whitelisted fields are "maxDailySlots" and "waAccounts".',
+            'No valid operational settings provided. Whitelisted fields are "maxDailySlots", "waAccounts", "maxDailyEmailSlots", "emailAccounts", and "emailSenderAddress".',
         },
         { status: 400 }
       );

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { validateInternalApiKey } from '@/lib/admin/api-auth';
 import { transitionLeadWithAudit, getLeadDetail } from '@/lib/admin/leads/repository';
+import { normalizeInteractionChannel } from '@/lib/admin/leads/rules';
 import { LeadStatus, InteractionType } from '@/lib/admin/leads/types';
 
 export const dynamic = 'force-dynamic';
@@ -22,7 +23,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     const jenis = body.jenis as InteractionType;
     const isi = body.isi as string | undefined;
     const terjadiPada = body.terjadi_pada as string | undefined;
-    const channel = body.channel as string | undefined;
+    const rawChannel = body.channel as string | undefined;
 
     if (!jenis) {
       return NextResponse.json(
@@ -36,11 +37,6 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ ok: false, error: 'Lead not found.' }, { status: 404 });
     }
 
-    // Determine target status if not explicitly given:
-    // If interaction is penawaran -> move to terkirim if currently siap_kirim
-    // If followup_1 -> move to followup_1
-    // If followup_2 -> move to followup_2
-    // If balasan_masuk -> move to replied
     let targetStatus = body.status as LeadStatus | undefined;
     if (!targetStatus) {
       if (jenis === 'penawaran' && detail.lead.status === 'siap_kirim') {
@@ -56,6 +52,9 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       }
     }
 
+    const defaultChannel = detail.lead.channel_utama === 'email' ? 'email' : 'whatsapp';
+    const normalizedChannel = normalizeInteractionChannel(rawChannel, defaultChannel);
+
     const result = await transitionLeadWithAudit(
       {
         leadId: id,
@@ -64,7 +63,13 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
           jenis,
           isi: isi || null,
           terjadi_pada: terjadiPada || new Date().toISOString(),
-          channel: channel || 'wa_business',
+          channel: normalizedChannel,
+          subjek_email: (body.subjek_email as string | undefined) || null,
+          email_tujuan: (body.email_tujuan as string | undefined) || null,
+          email_pengirim: (body.email_pengirim as string | undefined) || null,
+          provider: (body.provider as string | undefined) || null,
+          provider_message_id: (body.provider_message_id as string | undefined) || null,
+          batch_kirim: (body.batch_kirim as string | undefined) || null,
         },
         actorPrefix: 'api: ',
       },
@@ -83,4 +88,3 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ ok: false, error: message }, { status: 400 });
   }
 }
-

@@ -25,6 +25,7 @@ export default async function LeadDetailPage({ params }: LeadDetailPageProps) {
       lead={detail.lead}
       interactions={detail.interactions}
       auditLogs={detail.auditLogs}
+      emailEvents={detail.emailEvents}
       todaySlotsUsed={todaySlotsUsed}
     />
   );

@@ -1,5 +1,14 @@
-import { LeadStatus, VerificationStatus } from './types';
-import { normalizeLeadPhone } from './rules';
+import {
+  LeadStatus,
+  VerificationStatus,
+  ChannelUtama,
+} from './types';
+import {
+  normalizeLeadPhone,
+  normalizeLeadEmail,
+  extractDomain,
+  deriveTierFromScore,
+} from './rules';
 
 export class LeadValidationError extends Error {
   constructor(message: string) {
@@ -20,10 +29,22 @@ export interface ParsedLeadRow {
   jumlah_ulasan: number | null;
   rating: number | null;
   jumlah_foto: number | null;
-  nomor_telepon: string;
-  nomor_telepon_normalized: string;
+  nomor_telepon: string | null;
+  nomor_telepon_normalized: string | null;
   tipe_kontak: string | null;
   link_wa: string | null;
+  website: string | null;
+  domain: string | null;
+  email: string | null;
+  email_normalized: string | null;
+  channel_utama: ChannelUtama;
+  layanan_pintu_masuk: string | null;
+  celah_terlihat: string | null;
+  bukti_url: string | null;
+  skor: number | null;
+  sumber_lead: string | null;
+  email_draft_subject: string | null;
+  email_draft_body: string | null;
   status_web: string | null;
   url_medsos: string | null;
   strategi_pitch: string | null;
@@ -36,7 +57,6 @@ export interface ParsedLeadRow {
   verification_source: string | null;
   batch_riset: string | null;
   catatan: string | null;
-  // Metadata for initial outreach interaction if present in Master sheet
   initial_interaction_date?: string | null;
   initial_interaction_note?: string | null;
 }
@@ -44,7 +64,9 @@ export interface ParsedLeadRow {
 export interface ImportRowReport {
   baris: number;
   nama_bisnis: string;
-  nomor_telepon: string;
+  nomor_telepon: string | null;
+  email?: string | null;
+  channel_utama?: ChannelUtama;
   status_diminta: string | null;
   status_diterapkan: LeadStatus;
   status_verifikasi: VerificationStatus;
@@ -74,6 +96,13 @@ export function normalizeBusinessName(name: string): string {
  */
 export function makeCompositeDedupKey(phoneNormalized: string, businessName: string): string {
   return `${phoneNormalized}:::${normalizeBusinessName(businessName)}`;
+}
+
+/**
+ * Generates secondary email deduplication key: domain + normalized business name.
+ */
+export function makeDomainNameDedupKey(domain: string, businessName: string): string {
+  return `${domain.trim().toLowerCase()}:::${normalizeBusinessName(businessName)}`;
 }
 
 /**
@@ -143,7 +172,6 @@ export function splitSektorAndKota(input: string): { sektor: string; kota: strin
     return { sektor: 'Lainnya', kota: 'Tidak Diketahui' };
   }
 
-  // Look for " - " or " / "
   if (trimmed.includes(' - ')) {
     const parts = trimmed.split(' - ');
     return {
@@ -205,7 +233,6 @@ export function resolveLeadStatuses(params: {
   const trimmed = (rawStatus || '').trim();
   const normalized = trimmed.toLowerCase().replace(/[\s-]+/g, '_');
 
-  // Parse explicit verification status if provided
   let verificationStatus: VerificationStatus | undefined;
   if (explicitVerificationStatus) {
     const normVer = explicitVerificationStatus.trim().toLowerCase().replace(/[\s-]+/g, '_');
@@ -214,7 +241,6 @@ export function resolveLeadStatuses(params: {
     }
   }
 
-  // Case 1: No status specified -> Default initial status
   if (!trimmed) {
     if (tier === 4) {
       return {
@@ -232,7 +258,6 @@ export function resolveLeadStatuses(params: {
     };
   }
 
-  // Case 2: Explicit outreach status requested directly in status field -> Forbidden (HTTP 400)
   const isDirectStatusField =
     statusSourceKey.toLowerCase() === 'status' || statusSourceKey.toLowerCase() === 'status_wa';
 
@@ -245,10 +270,11 @@ export function resolveLeadStatuses(params: {
     normalized === 'pause' ||
     normalized === 'closed'
   ) {
-    // Check if it's a legacy master sheet phrase like "Sudah dikirim penawaran" with interaction date
     if (
       statusSourceKey.toLowerCase().includes('status wa') &&
-      (trimmed.toUpperCase().includes('TERKIRIM') || trimmed.toUpperCase().includes('SUDAH KIRIM') || trimmed.toUpperCase().includes('PENAWARAN'))
+      (trimmed.toUpperCase().includes('TERKIRIM') ||
+        trimmed.toUpperCase().includes('SUDAH KIRIM') ||
+        trimmed.toUpperCase().includes('PENAWARAN'))
     ) {
       return {
         status: 'terkirim',
@@ -265,7 +291,6 @@ export function resolveLeadStatuses(params: {
     }
   }
 
-  // Case 3: Explicit initial status mapping
   let targetStatus: LeadStatus | null = null;
 
   if (normalized === 'do_not_contact' || normalized === 'dnc' || normalized.includes('do_not_contact')) {
@@ -274,8 +299,7 @@ export function resolveLeadStatuses(params: {
     targetStatus = 'benchmark_only';
   } else if (normalized === 'siap_kirim') {
     targetStatus = 'siap_kirim';
-  } else if (normalized === 'terverifikasi') {
-    // If from Google Sheet "Status Riset: TERVERIFIKASI", it enters ready queue "siap_kirim"
+  } else if (normalized === 'terverifikasi' || normalized === 'cadangan') {
     if (isRisetFormat && statusSourceKey.toLowerCase().includes('riset')) {
       targetStatus = 'siap_kirim';
     } else {
@@ -295,30 +319,35 @@ export function resolveLeadStatuses(params: {
     );
   }
 
-  // Domain rule 1: Tier 4 = benchmark-only
   if (tier === 4) {
-    if (targetStatus !== 'benchmark_only' && targetStatus !== 'tidak_layak' && targetStatus !== 'hold' && targetStatus !== 'riset') {
+    if (
+      targetStatus !== 'benchmark_only' &&
+      targetStatus !== 'tidak_layak' &&
+      targetStatus !== 'hold' &&
+      targetStatus !== 'riset'
+    ) {
       throw new LeadValidationError(
         `Prospek Tier 4 adalah benchmark-only dan tidak boleh berstatus "${targetStatus}".`
       );
     }
-  } else {
-    if (targetStatus === 'benchmark_only') {
-      throw new LeadValidationError('Status benchmark_only hanya untuk prospek Tier 4.');
-    }
+  } else if (targetStatus === 'benchmark_only') {
+    throw new LeadValidationError('Status benchmark_only hanya untuk prospek Tier 4.');
   }
 
-  // Domain rule 2: siap_kirim requires verified/parsial phone
   if (targetStatus === 'siap_kirim') {
-    if (verificationStatus && (verificationStatus === 'belum' || verificationStatus === 'tidak_layak' || verificationStatus === 'hold')) {
+    if (
+      verificationStatus &&
+      (verificationStatus === 'belum' ||
+        verificationStatus === 'tidak_layak' ||
+        verificationStatus === 'hold')
+    ) {
       throw new LeadValidationError(
-        `Nomor belum terverifikasi tidak bisa siap kirim (verification_status saat ini: "${verificationStatus}").`
+        `Kontak belum terverifikasi tidak bisa siap kirim (verification_status saat ini: "${verificationStatus}").`
       );
     }
     verificationStatus = verificationStatus || 'terverifikasi';
   }
 
-  // Default verification statuses for other states if not explicitly provided
   if (!verificationStatus) {
     if (targetStatus === 'terverifikasi' || targetStatus === 'benchmark_only') {
       verificationStatus = 'terverifikasi';
@@ -369,8 +398,23 @@ export function determineLeadStatuses(
   }
 }
 
+function resolveChannelUtama(
+  rawChannel: string,
+  hasPhone: boolean,
+  hasEmail: boolean
+): ChannelUtama {
+  const norm = rawChannel.trim().toLowerCase();
+  if (norm === 'whatsapp' || norm === 'email' || norm === 'keduanya') {
+    return norm;
+  }
+  if (hasPhone && hasEmail) return 'keduanya';
+  if (hasEmail) return 'email';
+  return 'whatsapp';
+}
+
 /**
  * Maps a single row of arbitrary key-value pairs to ParsedLeadRow.
+ * Supports WhatsApp-only, Email-only, and Dual-channel leads.
  */
 export function mapRawRowToLead(
   row: Record<string, unknown>,
@@ -385,9 +429,7 @@ export function mapRawRowToLead(
     };
   }
 
-  // Helper to find key: exact match first, then substring
   const getVal = (aliases: string[]): { value: string; key: string } => {
-    // 1. Exact match
     for (const key of Object.keys(row)) {
       const cleanKey = key.trim().toLowerCase();
       for (const alias of aliases) {
@@ -397,13 +439,15 @@ export function mapRawRowToLead(
         }
       }
     }
-    // 2. Substring match fallback (excluding keys that contain '&' or 'dan' when looking for single terms)
     for (const key of Object.keys(row)) {
       const cleanKey = key.trim().toLowerCase();
       for (const alias of aliases) {
         const cleanAlias = alias.toLowerCase();
         if (cleanKey.includes(cleanAlias)) {
-          if ((cleanAlias === 'sektor' || cleanAlias === 'kota') && (cleanKey.includes('&') || cleanKey.includes('dan'))) {
+          if (
+            (cleanAlias === 'sektor' || cleanAlias === 'kota') &&
+            (cleanKey.includes('&') || cleanKey.includes('dan'))
+          ) {
             continue;
           }
           const coerced = coerceString(row[key], key);
@@ -415,32 +459,73 @@ export function mapRawRowToLead(
   };
 
   try {
-    const rawNamaEntry = getVal(['Nama Bisnis', 'Nama Usaha', 'Business Name', 'Nama', 'nama_bisnis']);
+    const rawNamaEntry = getVal([
+      'Nama Bisnis',
+      'Nama Usaha',
+      'Business Name',
+      'Perusahaan',
+      'Nama',
+      'nama_bisnis',
+      'perusahaan',
+    ]);
     const rawNama = rawNamaEntry.value;
     if (!rawNama) {
-      return { lead: null, error: 'Field "Nama Bisnis" wajib diisi (tidak boleh kosong atau null).' };
+      return {
+        lead: null,
+        error: 'Field "Nama Bisnis" wajib diisi (tidak boleh kosong atau null).',
+      };
     }
 
-    const rawPhoneEntry = getVal(['Nomor Telepon', 'No Telepon', 'No Telp', 'Telepon', 'Phone', 'WhatsApp', 'nomor_telepon']);
-    const rawPhone = rawPhoneEntry.value;
-    if (!rawPhone) {
-      return { lead: null, error: 'Field "Nomor Telepon" wajib diisi (tidak boleh kosong atau null).' };
-    }
+    const rawPhone = getVal([
+      'Nomor Telepon',
+      'No Telepon',
+      'No Telp',
+      'Telepon',
+      'Phone',
+      'WhatsApp',
+      'nomor_telepon',
+    ]).value;
+    const rawEmail = getVal([
+      'Email',
+      'Email Tujuan',
+      'email_tujuan',
+      'email',
+    ]).value;
 
-    const normalizedPhone = normalizeLeadPhone(rawPhone);
-    if (!normalizedPhone || normalizedPhone.length < 8) {
+    const normalizedPhone = rawPhone ? normalizeLeadPhone(rawPhone) : '';
+    const hasValidPhone = Boolean(normalizedPhone && normalizedPhone.length >= 8);
+    if (rawPhone && !hasValidPhone) {
       return { lead: null, error: `Nomor telepon tidak valid: "${rawPhone}"` };
     }
 
-    // Parse tier
-    const rawTier = parseNumber(getVal(['Tier', 'tier']).value, 'Tier');
-    const tier: 1 | 2 | 3 | 4 = (rawTier === 1 || rawTier === 2 || rawTier === 3 || rawTier === 4)
-      ? rawTier
-      : 2; // Default to Tier 2 if unspecified
+    const normalizedEmail = rawEmail ? normalizeLeadEmail(rawEmail) : null;
+    if (rawEmail && !normalizedEmail) {
+      return { lead: null, error: `Alamat email tidak valid: "${rawEmail}"` };
+    }
 
-    // Sektor & Kota
+    if (!hasValidPhone && !normalizedEmail) {
+      return {
+        lead: null,
+        error: 'Field "Nomor Telepon" atau "Email" wajib diisi (minimal salah satu harus ada).',
+      };
+    }
+
+    // Parse score & tier
+    const rawSkor = parseNumber(getVal(['skor', 'Skor', 'score']).value, 'Skor');
+    const clampedSkor =
+      rawSkor !== null ? Math.max(0, Math.min(100, Math.round(rawSkor))) : null;
+
+    const rawTier = parseNumber(getVal(['Tier', 'tier']).value, 'Tier');
+    const tier: 1 | 2 | 3 | 4 =
+      rawTier === 1 || rawTier === 2 || rawTier === 3 || rawTier === 4
+        ? rawTier
+        : clampedSkor !== null
+        ? deriveTierFromScore(clampedSkor)
+        : 2;
+
+    // Sektor, Kota, Wilayah
     const rawSektor = getVal(['Sektor', 'sektor']).value;
-    const rawKota = getVal(['Kota', 'City', 'kota']).value;
+    const rawKota = getVal(['Kota', 'City', 'kota', 'kota_provinsi', 'Kota/provinsi']).value;
     const rawSektorKota = getVal(['Sektor & Kota', 'Sektor dan Kota']).value;
 
     let sektor = rawSektor;
@@ -452,33 +537,98 @@ export function mapRawRowToLead(
       kota = split.kota;
     } else if (!sektor) {
       sektor = 'Umum';
-    } else if (!kota) {
+    }
+    if (!kota) {
       kota = 'Solo Raya';
     }
 
-    // Wilayah
     const rawWilayah = getVal(['Wilayah', 'Region', 'wilayah']).value;
-    const wilayah = rawWilayah || (kota.toLowerCase().includes('solo') || kota.toLowerCase().includes('surakarta') || kota.toLowerCase().includes('klaten') ? 'Solo Raya' : kota);
+    const wilayah =
+      rawWilayah ||
+      (kota.toLowerCase().includes('solo') ||
+      kota.toLowerCase().includes('surakarta') ||
+      kota.toLowerCase().includes('klaten')
+        ? 'Solo Raya'
+        : kota);
+
+    // Website & Domain
+    const rawWebsite = getVal(['website', 'Website', 'url_website', 'Situs']).value || null;
+    const rawDomain = getVal(['domain', 'Domain']).value || null;
+    const domain = rawDomain
+      ? rawDomain.trim().toLowerCase().replace(/^www\./, '')
+      : extractDomain(rawWebsite, normalizedEmail);
+
+    // Email B2B specific fields
+    const layananPintuMasuk =
+      getVal(['layanan_pintu_masuk', 'Layanan pintu masuk', 'Layanan']).value || null;
+    const celahTerlihat =
+      getVal(['celah_terlihat', 'Celah terlihat']).value || null;
+    const buktiUrl =
+      getVal(['bukti_url', 'celah_url', 'URL celah', 'sumber_email_url', 'bukti_aktif_url']).value ||
+      null;
+    const sumberLead =
+      getVal(['sumber_lead', 'sumber_riset', 'Sumber Lead']).value || null;
+    const emailDraftSubject =
+      getVal(['email_draft_subject', 'subjek_email', 'Subjek']).value || null;
+    const emailDraftBody =
+      getVal(['email_draft_body', 'draf_email', 'Draf email']).value || null;
+
+    // Channel utama
+    const rawChannel = getVal(['channel_utama', 'Channel', 'channel']).value;
+    const channelUtama = resolveChannelUtama(
+      rawChannel,
+      hasValidPhone,
+      Boolean(normalizedEmail)
+    );
 
     // Status & Verification Status
     const statusEntry = getVal(['status', 'Status', 'Status WA', 'Status Riset']);
     const verificationStatusEntry = getVal(['verification_status', 'Status Verifikasi']);
-    const isRisetFormat = Boolean(rawWilayah || getVal(['Batch Riset', 'Batch', 'batch_riset']).value);
+    const isRisetFormat = Boolean(
+      rawWilayah || getVal(['Batch Riset', 'Batch', 'batch_riset']).value
+    );
 
-    const { status, status_diminta, status_diterapkan, verification_status } = resolveLeadStatuses({
-      rawStatus: statusEntry.value,
-      statusSourceKey: statusEntry.key || 'status',
-      tier,
-      explicitVerificationStatus: verificationStatusEntry.value,
-      isRisetFormat,
-    });
+    const { status, status_diminta, status_diterapkan, verification_status } =
+      resolveLeadStatuses({
+        rawStatus: statusEntry.value,
+        statusSourceKey: statusEntry.key || 'status',
+        tier,
+        explicitVerificationStatus: verificationStatusEntry.value,
+        isRisetFormat,
+      });
 
-    const verificationSource = getVal(['Sumber Verifikasi', 'Verification Source', 'Sumber', 'verification_source']).value;
-    const batchRiset = getVal(['Batch Riset', 'Batch', 'batch_riset']).value || options.defaultBatchRiset || null;
+    const verificationSource =
+      getVal([
+        'Sumber Verifikasi',
+        'Verification Source',
+        'Sumber',
+        'verification_source',
+        'sumber_email_url',
+      ]).value || null;
+    const batchRiset =
+      getVal(['Batch Riset', 'Batch', 'batch_riset']).value ||
+      options.defaultBatchRiset ||
+      null;
 
-    // Outreach notes & interaction date if present
-    const rawTglPenawaran = getVal(['Tanggal/Waktu Penawaran', 'Tanggal Penawaran', 'Tgl Kirim']).value;
-    const rawCatatan = getVal(['Detail Penawaran & Catatan', 'Catatan', 'Notes', 'catatan']).value;
+    const rawTglPenawaran = getVal([
+      'Tanggal/Waktu Penawaran',
+      'Tanggal Penawaran',
+      'Tgl Kirim',
+    ]).value;
+    const rawCatatan = getVal([
+      'Detail Penawaran & Catatan',
+      'Catatan',
+      'Notes',
+      'catatan',
+    ]).value;
+
+    const rawPitch = getVal([
+      'Strategi & Sudut Pandang Pitching',
+      'Strategi Pitching',
+      'Pitch',
+      'strategi_pitch',
+      'pemicu',
+    ]).value;
 
     const lead: ParsedLeadRow = {
       tier,
@@ -488,24 +638,56 @@ export function mapRawRowToLead(
       wilayah,
       nama_bisnis: rawNama,
       tipe_usaha: getVal(['Tipe Usaha', 'Tipe', 'tipe_usaha']).value || null,
-      verified_gbp: parseBoolean(getVal(['Verified GBP', 'GBP', 'verified_gbp']).value, 'Verified GBP'),
-      jumlah_ulasan: parseNumber(getVal(['Jumlah Ulasan', 'Ulasan', 'Reviews', 'jumlah_ulasan']).value, 'Jumlah Ulasan'),
+      verified_gbp: parseBoolean(
+        getVal(['Verified GBP', 'GBP', 'verified_gbp']).value,
+        'Verified GBP'
+      ),
+      jumlah_ulasan: parseNumber(
+        getVal(['Jumlah Ulasan', 'Ulasan', 'Reviews', 'jumlah_ulasan']).value,
+        'Jumlah Ulasan'
+      ),
       rating: parseNumber(getVal(['Rating', 'rating']).value, 'Rating'),
-      jumlah_foto: parseNumber(getVal(['Jumlah Foto', 'Foto', 'Photos', 'jumlah_foto']).value, 'Jumlah Foto'),
-      nomor_telepon: rawPhone,
-      nomor_telepon_normalized: normalizedPhone,
-      tipe_kontak: getVal(['Tipe Kontak', 'tipe_kontak']).value || 'WhatsApp (Seluler)',
-      link_wa: getVal(['Link WA', 'Link WhatsApp', 'link_wa']).value || `https://wa.me/${normalizedPhone}`,
-      status_web: getVal(['Status Web', 'Website Status', 'status_web']).value || null,
-      url_medsos: getVal(['URL / Medsos Saat Ini', 'Medsos', 'Social Media', 'Instagram', 'url_medsos']).value || null,
-      strategi_pitch: getVal(['Strategi & Sudut Pandang Pitching', 'Strategi Pitching', 'Pitch', 'strategi_pitch']).value || null,
+      jumlah_foto: parseNumber(
+        getVal(['Jumlah Foto', 'Foto', 'Photos', 'jumlah_foto']).value,
+        'Jumlah Foto'
+      ),
+      nomor_telepon: hasValidPhone ? rawPhone : null,
+      nomor_telepon_normalized: hasValidPhone ? normalizedPhone : null,
+      tipe_kontak:
+        getVal(['Tipe Kontak', 'tipe_kontak']).value ||
+        (hasValidPhone ? 'WhatsApp (Seluler)' : 'Email Bisnis'),
+      link_wa: hasValidPhone
+        ? getVal(['Link WA', 'Link WhatsApp', 'link_wa']).value ||
+          `https://wa.me/${normalizedPhone}`
+        : null,
+      website: rawWebsite,
+      domain,
+      email: normalizedEmail ? rawEmail.trim() : null,
+      email_normalized: normalizedEmail,
+      channel_utama: channelUtama,
+      layanan_pintu_masuk: layananPintuMasuk,
+      celah_terlihat: celahTerlihat,
+      bukti_url: buktiUrl,
+      skor: clampedSkor,
+      sumber_lead: sumberLead,
+      email_draft_subject: emailDraftSubject,
+      email_draft_body: emailDraftBody,
+      status_web:
+        getVal(['Status Web', 'Website Status', 'status_web']).value ||
+        (rawWebsite ? 'Website aktif' : null),
+      url_medsos:
+        getVal(['URL / Medsos Saat Ini', 'Medsos', 'Social Media', 'Instagram', 'url_medsos'])
+          .value || null,
+      strategi_pitch: rawPitch || celahTerlihat || null,
       alamat: getVal(['Alamat Lengkap', 'Alamat', 'Address', 'alamat']).value || null,
-      link_maps: getVal(['Link Google Maps', 'Link Maps', 'Google Maps', 'Maps', 'link_maps']).value || null,
+      link_maps:
+        getVal(['Link Google Maps', 'Link Maps', 'Google Maps', 'Maps', 'link_maps']).value ||
+        null,
       status,
       status_diminta,
       status_diterapkan,
       verification_status,
-      verification_source: verificationSource || null,
+      verification_source: verificationSource,
       batch_riset: batchRiset,
       catatan: rawCatatan || null,
       initial_interaction_date: rawTglPenawaran || null,
@@ -514,7 +696,8 @@ export function mapRawRowToLead(
 
     return { lead };
   } catch (err: unknown) {
-    const errorMsg = err instanceof Error ? err.message : 'Kesalahan saat memproses baris lead.';
+    const errorMsg =
+      err instanceof Error ? err.message : 'Kesalahan saat memproses baris lead.';
     return { lead: null, error: errorMsg };
   }
 }
@@ -522,18 +705,25 @@ export function mapRawRowToLead(
 export interface ProcessImportRowsOptions {
   defaultBatchRiset?: string | null;
   existingLeadKeySet?: Set<string>;
+  existingEmailSet?: Set<string>;
+  existingDomainNameSet?: Set<string>;
   strictValidation?: boolean;
 }
 
 /**
  * In-memory deduplication and parsing for array of lead rows.
- * Deduplicates using composite key: nomor_telepon_normalized + nama_bisnis_normalized.
+ * Deduplicates across:
+ *   1. email_normalized
+ *   2. domain + nama_bisnis_normalized
+ *   3. nomor_telepon_normalized + nama_bisnis_normalized
  */
 export function processImportRows(
   rows: Array<Record<string, unknown>>,
   options: ProcessImportRowsOptions = {}
 ): ImportSummary {
-  const seenKeys = new Set<string>(options.existingLeadKeySet || []);
+  const seenWaKeys = new Set<string>(options.existingLeadKeySet || []);
+  const seenEmails = new Set<string>(options.existingEmailSet || []);
+  const seenDomainNames = new Set<string>(options.existingDomainNameSet || []);
   const validLeads: ParsedLeadRow[] = [];
   const errors: Array<{ baris: number; pesan: string }> = [];
   const rowReports: ImportRowReport[] = [];
@@ -549,23 +739,20 @@ export function processImportRows(
       const errorMsg = error || 'Data baris tidak valid';
       errors.push({ baris: rowNum, pesan: errorMsg });
 
-      const rawNama =
-        typeof row === 'object' && row !== null
-          ? String((row as Record<string, unknown>)['Nama Bisnis'] ?? (row as Record<string, unknown>)['nama_bisnis'] ?? '')
-          : '';
-      const rawPhone =
-        typeof row === 'object' && row !== null
-          ? String((row as Record<string, unknown>)['Nomor Telepon'] ?? (row as Record<string, unknown>)['nomor_telepon'] ?? '')
-          : '';
-      const rawStatus =
-        typeof row === 'object' && row !== null
-          ? String((row as Record<string, unknown>)['status'] ?? (row as Record<string, unknown>)['Status'] ?? '')
-          : null;
+      const rawObj =
+        typeof row === 'object' && row !== null ? (row as Record<string, unknown>) : {};
+      const rawNama = String(
+        rawObj['Nama Bisnis'] ?? rawObj['nama_bisnis'] ?? rawObj['Perusahaan'] ?? rawObj['perusahaan'] ?? ''
+      );
+      const rawPhone = String(rawObj['Nomor Telepon'] ?? rawObj['nomor_telepon'] ?? '');
+      const rawEmail = String(rawObj['Email'] ?? rawObj['email'] ?? rawObj['email_tujuan'] ?? '');
+      const rawStatus = String(rawObj['status'] ?? rawObj['Status'] ?? '');
 
       rowReports.push({
         baris: rowNum,
         nama_bisnis: rawNama,
-        nomor_telepon: rawPhone,
+        nomor_telepon: rawPhone || null,
+        email: rawEmail || null,
         status_diminta: rawStatus || null,
         status_diterapkan: 'tidak_layak',
         status_verifikasi: 'tidak_layak',
@@ -575,28 +762,51 @@ export function processImportRows(
       return;
     }
 
-    const dedupKey = makeCompositeDedupKey(lead.nomor_telepon_normalized, lead.nama_bisnis);
-    if (seenKeys.has(dedupKey)) {
+    const emailKey = lead.email_normalized;
+    const domainNameKey = lead.domain
+      ? makeDomainNameDedupKey(lead.domain, lead.nama_bisnis)
+      : null;
+    const waKey = lead.nomor_telepon_normalized
+      ? makeCompositeDedupKey(lead.nomor_telepon_normalized, lead.nama_bisnis)
+      : null;
+
+    let dupReason: string | null = null;
+    if (emailKey && seenEmails.has(emailKey)) {
+      dupReason = `Duplikat prospek (email "${emailKey}" sudah terdaftar).`;
+    } else if (domainNameKey && seenDomainNames.has(domainNameKey)) {
+      dupReason = `Duplikat prospek (domain "${lead.domain}" dan nama "${lead.nama_bisnis}" sudah terdaftar).`;
+    } else if (waKey && seenWaKeys.has(waKey)) {
+      dupReason = `Duplikat prospek (kombinasi nomor "${lead.nomor_telepon_normalized}" dan nama "${lead.nama_bisnis}" sudah terdaftar).`;
+    }
+
+    if (dupReason) {
       dilewatiDuplikat++;
       rowReports.push({
         baris: rowNum,
         nama_bisnis: lead.nama_bisnis,
         nomor_telepon: lead.nomor_telepon,
+        email: lead.email,
+        channel_utama: lead.channel_utama,
         status_diminta: lead.status_diminta,
         status_diterapkan: lead.status,
         status_verifikasi: lead.verification_status,
         hasil: 'dilewati_duplikat',
-        pesan: `Duplikat prospek (kombinasi nomor "${lead.nomor_telepon_normalized}" dan nama "${lead.nama_bisnis}" sudah terdaftar).`,
+        pesan: dupReason,
       });
       return;
     }
 
-    seenKeys.add(dedupKey);
+    if (emailKey) seenEmails.add(emailKey);
+    if (domainNameKey) seenDomainNames.add(domainNameKey);
+    if (waKey) seenWaKeys.add(waKey);
+
     validLeads.push(lead);
     rowReports.push({
       baris: rowNum,
       nama_bisnis: lead.nama_bisnis,
       nomor_telepon: lead.nomor_telepon,
+      email: lead.email,
+      channel_utama: lead.channel_utama,
       status_diminta: lead.status_diminta,
       status_diterapkan: lead.status,
       status_verifikasi: lead.verification_status,

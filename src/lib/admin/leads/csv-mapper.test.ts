@@ -102,7 +102,7 @@ describe('Admin Nalar CSV Mapper & Importer', () => {
       const res = processImportRows(rows);
       expect(res.gagal).toBe(2);
       expect(res.errors[0].pesan).toContain('Field "Nama Bisnis" wajib diisi');
-      expect(res.errors[1].pesan).toContain('Field "Nomor Telepon" wajib diisi');
+      expect(res.errors[1].pesan).toContain('Field "Nomor Telepon" atau "Email" wajib diisi');
     });
   });
 
@@ -212,7 +212,7 @@ describe('Admin Nalar CSV Mapper & Importer', () => {
 
       const res = processImportRows(rows);
       expect(res.gagal).toBe(1);
-      expect(res.errors[0].pesan).toContain('Nomor belum terverifikasi tidak bisa siap kirim');
+      expect(res.errors[0].pesan).toContain('Kontak belum terverifikasi tidak bisa siap kirim');
     });
 
     it('enforces domain rules: benchmark_only is strictly for Tier 4', () => {

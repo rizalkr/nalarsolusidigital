@@ -27,6 +27,24 @@ export type InteractionType =
   | 'balasan_masuk'
   | 'catatan';
 
+export type ChannelUtama = 'whatsapp' | 'email' | 'keduanya';
+
+export type InteractionChannel = 'whatsapp' | 'email';
+
+export type EmailEventType =
+  | 'sent'
+  | 'delivered'
+  | 'opened'
+  | 'clicked'
+  | 'soft_bounce'
+  | 'hard_bounce'
+  | 'blocked'
+  | 'deferred'
+  | 'invalid'
+  | 'spam'
+  | 'unsubscribed'
+  | 'error';
+
 export interface Lead {
   id: string;
   tier: 1 | 2 | 3 | 4;
@@ -35,15 +53,28 @@ export interface Lead {
   kota: string;
   wilayah: string;
   nama_bisnis: string;
+  nama_bisnis_normalized?: string | null;
   tipe_usaha: string | null;
   verified_gbp: boolean | null;
   jumlah_ulasan: number | null;
   rating: number | null;
   jumlah_foto: number | null;
-  nomor_telepon: string;
-  nomor_telepon_normalized: string;
+  nomor_telepon: string | null;
+  nomor_telepon_normalized: string | null;
   tipe_kontak: string | null;
   link_wa: string | null;
+  website: string | null;
+  domain: string | null;
+  email: string | null;
+  email_normalized: string | null;
+  channel_utama: ChannelUtama;
+  layanan_pintu_masuk: string | null;
+  celah_terlihat: string | null;
+  bukti_url: string | null;
+  skor: number | null;
+  sumber_lead: string | null;
+  email_draft_subject: string | null;
+  email_draft_body: string | null;
   status_web: string | null;
   url_medsos: string | null;
   strategi_pitch: string | null;
@@ -54,6 +85,15 @@ export interface Lead {
   verification_source: string | null;
   batch_riset: string | null;
   catatan: string | null;
+  email_terakhir_dikirim_pada: string | null;
+  email_terakhir_delivered_pada: string | null;
+  email_pertama_dibuka_pada: string | null;
+  email_terakhir_dibuka_pada: string | null;
+  jumlah_opened: number;
+  jumlah_klik: number;
+  status_email_terakhir: EmailEventType | string | null;
+  followup_email_berikutnya_pada: string | null;
+  balasan_terakhir_pada: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -63,8 +103,30 @@ export interface Interaction {
   lead_id: string;
   jenis: InteractionType;
   isi: string | null;
+  subjek_email: string | null;
+  email_tujuan: string | null;
+  email_pengirim: string | null;
+  provider: string | null;
+  provider_message_id: string | null;
+  batch_kirim: string | null;
   terjadi_pada: string;
-  channel: string;
+  channel: InteractionChannel | string;
+  created_at: string;
+}
+
+export interface EmailEvent {
+  id: string;
+  lead_id: string;
+  interaction_id: string | null;
+  provider: string;
+  provider_message_id: string;
+  event: EmailEventType;
+  email_tujuan: string;
+  tag: string | null;
+  link_diklik: string | null;
+  alasan: string | null;
+  terjadi_pada: string;
+  raw_payload: Record<string, unknown> | null;
   created_at: string;
 }
 
@@ -87,9 +149,25 @@ export interface OperationalWindowStatus {
   waAccounts: number;
 }
 
+export interface EmailOperationalStatus {
+  slotsUsedToday: number;
+  maxDailySlots: number;
+  slotsRemaining: number;
+  emailAccounts: number;
+  emailSenderAddress: string;
+  totalEmailLeads: number;
+  deliveredCount: number;
+  openedLeadsCount: number;
+  bounceCount: number;
+  repliedCount: number;
+}
+
 export interface OperationalSettings {
   maxDailySlots: number;
   waAccounts: number;
+  maxDailyEmailSlots: number;
+  emailAccounts: number;
+  emailSenderAddress: string;
 }
 
 export interface FollowUpDueResult {
@@ -104,4 +182,3 @@ export interface TransitionValidationResult {
   reason?: string;
   warning?: string;
 }
-

@@ -6,15 +6,18 @@ import {
   LeadStatus,
   VerificationStatus,
   InteractionType,
+  InteractionChannel,
 } from '@/lib/admin/leads/types';
 import { updateLeadStatusAction } from '@/app/(admin)/admin/leads/actions';
-import { X, Calendar, MessageSquare, AlertTriangle, Loader2 } from 'lucide-react';
+import { X, Calendar, MessageSquare, AlertTriangle, Loader2, Mail } from 'lucide-react';
 
 export interface ActionModalConfig {
   lead: Lead;
   targetStatus: LeadStatus;
   targetVerificationStatus?: VerificationStatus;
   interactionType?: InteractionType;
+  defaultChannel?: InteractionChannel;
+  defaultSubject?: string;
   title: string;
   defaultNote?: string;
   isDestructive?: boolean;
@@ -31,22 +34,33 @@ export function LeadActionModal({
   onClose,
   onSuccess,
 }: LeadActionModalProps) {
-  // Format current local datetime string for <input type="datetime-local">
   const now = new Date();
   const pad = (n: number) => String(n).padStart(2, '0');
   const defaultDateTime = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(
     now.getDate()
   )}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
 
+  const resolvedDefaultChannel: InteractionChannel =
+    config?.defaultChannel ||
+    (config?.lead.channel_utama === 'email' ? 'email' : 'whatsapp');
+
   const [dateTime, setDateTime] = useState(defaultDateTime);
+  const [channel, setChannel] = useState<InteractionChannel>(resolvedDefaultChannel);
+  const [emailSubject, setEmailSubject] = useState(
+    config?.defaultSubject || config?.lead.email_draft_subject || ''
+  );
   const [note, setNote] = useState(config?.defaultNote || '');
-  const [verificationSource, setVerificationSource] = useState(config?.lead.verification_source || '');
+  const [verificationSource, setVerificationSource] = useState(
+    config?.lead.verification_source || ''
+  );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (!config) return null;
 
   const { lead, targetStatus, targetVerificationStatus, interactionType, title } = config;
+  const activeChannel =
+    lead.channel_utama === 'keduanya' ? channel : resolvedDefaultChannel;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -58,7 +72,13 @@ export function LeadActionModal({
           jenis: interactionType,
           isi: note.trim() || null,
           terjadi_pada: new Date(dateTime).toISOString(),
-          channel: 'wa_business',
+          channel: activeChannel,
+          ...(activeChannel === 'email'
+            ? {
+                subjek_email: emailSubject.trim() || null,
+                email_tujuan: lead.email || null,
+              }
+            : {}),
         }
       : undefined;
 
@@ -128,7 +148,7 @@ export function LeadActionModal({
             </div>
           )}
 
-          {/* Date & Time (Defaults to now, supports backdating) */}
+          {/* Date & Time */}
           <div>
             <label className="block text-xs font-semibold text-brand-primary mb-1 flex items-center gap-1.5">
               <Calendar className="w-3.5 h-3.5 text-text-secondary" />
@@ -143,7 +163,41 @@ export function LeadActionModal({
             />
           </div>
 
-          {/* Verification Source field if transitioning verification */}
+          {/* Channel Selector for interactions */}
+          {interactionType && (
+            <div>
+              <label className="block text-xs font-semibold text-brand-primary mb-1 flex items-center gap-1.5">
+                <Mail className="w-3.5 h-3.5 text-text-secondary" />
+                <span>Channel Interaksi</span>
+              </label>
+              <select
+                value={activeChannel}
+                onChange={(e) => setChannel(e.target.value as InteractionChannel)}
+                className="w-full bg-white border border-border rounded-lg px-3 py-2 text-sm text-text-primary focus-visible:outline-brand-accent focus:ring-1 focus:ring-brand-accent"
+              >
+                <option value="whatsapp">WhatsApp</option>
+                <option value="email">Email</option>
+              </select>
+            </div>
+          )}
+
+          {/* Email Subject when channel is email */}
+          {interactionType && activeChannel === 'email' && (
+            <div>
+              <label className="block text-xs font-semibold text-brand-primary mb-1">
+                Subjek Email (Opsional)
+              </label>
+              <input
+                type="text"
+                placeholder="Subjek email yang dikirim..."
+                value={emailSubject}
+                onChange={(e) => setEmailSubject(e.target.value)}
+                className="w-full bg-white border border-border rounded-lg px-3 py-2 text-sm text-text-primary focus-visible:outline-brand-accent focus:ring-1 focus:ring-brand-accent"
+              />
+            </div>
+          )}
+
+          {/* Verification Source */}
           {targetVerificationStatus && (
             <div>
               <label className="block text-xs font-semibold text-brand-primary mb-1">
@@ -159,7 +213,7 @@ export function LeadActionModal({
             </div>
           )}
 
-          {/* Note or interaction message */}
+          {/* Note */}
           <div>
             <label className="block text-xs font-semibold text-brand-primary mb-1 flex items-center gap-1.5">
               <MessageSquare className="w-3.5 h-3.5 text-text-secondary" />

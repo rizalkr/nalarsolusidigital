@@ -2,14 +2,22 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { Lead, Interaction, AuditLog } from '@/lib/admin/leads/types';
+import { Lead, Interaction, AuditLog, EmailEvent, EmailEventType } from '@/lib/admin/leads/types';
 import {
   LEAD_STATUS_LABELS,
   LEAD_STATUS_BADGES,
   VERIFICATION_STATUS_LABELS,
   INTERACTION_TYPE_LABELS,
+  CHANNEL_UTAMA_LABELS,
+  CHANNEL_UTAMA_BADGES,
+  EMAIL_EVENT_LABELS,
+  EMAIL_EVENT_BADGES,
 } from '@/lib/admin/leads/constants';
-import { buildLeadWhatsAppUrl, getOperationalWindowStatus } from '@/lib/admin/leads/rules';
+import {
+  buildLeadWhatsAppUrl,
+  buildLeadMailtoUrl,
+  getOperationalWindowStatus,
+} from '@/lib/admin/leads/rules';
 import { LeadActionModal, ActionModalConfig } from './LeadActionModal';
 import {
   MapPin,
@@ -20,12 +28,15 @@ import {
   History,
   Ban,
   ArrowLeft,
+  Mail,
+  Activity,
 } from 'lucide-react';
 
 interface LeadDetailViewProps {
   lead: Lead;
   interactions: Interaction[];
   auditLogs: AuditLog[];
+  emailEvents?: EmailEvent[];
   todaySlotsUsed: number;
 }
 
@@ -33,12 +44,22 @@ export function LeadDetailView({
   lead,
   interactions,
   auditLogs,
+  emailEvents = [],
   todaySlotsUsed,
 }: LeadDetailViewProps) {
   const [modalConfig, setModalConfig] = useState<ActionModalConfig | null>(null);
 
   const operationalStatus = getOperationalWindowStatus(new Date(), todaySlotsUsed);
   const waUrl = buildLeadWhatsAppUrl(lead.nomor_telepon);
+  const mailUrl = buildLeadMailtoUrl(
+    lead.email,
+    lead.email_draft_subject,
+    lead.email_draft_body
+  );
+  const ch = lead.channel_utama || 'whatsapp';
+  const chBadge = CHANNEL_UTAMA_BADGES[ch];
+  const defaultActionChannel = ch === 'email' ? 'email' : 'whatsapp';
+
   const statusBadge = LEAD_STATUS_BADGES[lead.status] || {
     bg: 'bg-gray-50',
     text: 'text-gray-700',
@@ -50,6 +71,14 @@ export function LeadDetailView({
   const isVerifiedForSend =
     lead.verification_status === 'terverifikasi' ||
     lead.verification_status === 'parsial';
+
+  const formatTs = (ts: string | null) =>
+    ts
+      ? new Date(ts).toLocaleString('id-ID', {
+          dateStyle: 'medium',
+          timeStyle: 'short',
+        })
+      : '—';
 
   return (
     <div className="space-y-6">
@@ -63,13 +92,23 @@ export function LeadDetailView({
             <ArrowLeft className="w-4 h-4" />
           </Link>
           <div>
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2.5 flex-wrap">
               <h1 className="text-2xl font-bold text-brand-primary">
                 {lead.nama_bisnis}
               </h1>
+              <span
+                className={`px-2 py-0.5 rounded text-xs font-semibold border ${chBadge.bg} ${chBadge.text} ${chBadge.border}`}
+              >
+                {CHANNEL_UTAMA_LABELS[ch]}
+              </span>
               <span className="px-2 py-0.5 rounded text-xs font-bold bg-slate-100 text-slate-800">
                 Tier {lead.tier}
               </span>
+              {typeof lead.skor === 'number' && (
+                <span className="px-2 py-0.5 rounded text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                  Skor {lead.skor}
+                </span>
+              )}
               <span
                 className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${statusBadge.bg} ${statusBadge.text} ${statusBadge.border}`}
               >
@@ -83,7 +122,7 @@ export function LeadDetailView({
         </div>
 
         {/* External Quick Actions */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           {waUrl && (
             <a
               href={waUrl}
@@ -94,6 +133,15 @@ export function LeadDetailView({
               <MessageCircle className="w-3.5 h-3.5" />
               <span>Buka Chat WA</span>
               <ExternalLink className="w-3 h-3" />
+            </a>
+          )}
+          {mailUrl && (
+            <a
+              href={mailUrl}
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-sky-700 text-white text-xs font-semibold rounded-lg hover:bg-sky-800 transition-colors shadow-xs"
+            >
+              <Mail className="w-3.5 h-3.5" />
+              <span>Kirim Email</span>
             </a>
           )}
           {lead.link_maps && (
@@ -115,7 +163,7 @@ export function LeadDetailView({
         <div className="p-3.5 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-xs sm:text-sm flex items-start gap-2.5">
           <AlertTriangle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
           <span>
-            <strong>Peringatan Verifikasi Parsial:</strong> Nomor kontak belum terverifikasi penuh.
+            <strong>Peringatan Verifikasi Parsial:</strong> Kontak belum terverifikasi penuh.
             Pastikan catatan verifikasi sudah dicek sebelum mengirim penawaran.
           </span>
         </div>
@@ -131,9 +179,8 @@ export function LeadDetailView({
         </div>
       )}
 
-      {/* Main Grid: Details + Contextual Actions */}
+      {/* Main Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left Column (2 Cols): Profile & Timeline */}
         <div className="lg:col-span-2 space-y-6">
           {/* Profile Card */}
           <div className="bg-white border border-border rounded-2xl p-5 shadow-xs space-y-4">
@@ -143,17 +190,28 @@ export function LeadDetailView({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
               <div>
-                <span className="text-text-secondary block font-medium">Nomor Telepon</span>
+                <span className="text-text-secondary block font-medium">Nomor Telepon / WA</span>
                 <span className="font-semibold text-brand-primary text-sm mt-0.5 block">
-                  {lead.nomor_telepon}
+                  {lead.nomor_telepon || '— (Lead khusus Email)'}
                 </span>
                 <span className="text-text-secondary/80 text-[11px]">
-                  Tipe: {lead.tipe_kontak || 'WhatsApp (Seluler)'}
+                  Tipe: {lead.tipe_kontak || '—'}
                 </span>
               </div>
 
               <div>
-                <span className="text-text-secondary block font-medium">Status Verifikasi Nomor</span>
+                <span className="text-text-secondary block font-medium">Email B2B & Domain</span>
+                <span className="font-semibold text-brand-primary text-sm mt-0.5 block">
+                  {lead.email || '—'}
+                </span>
+                <span className="text-text-secondary/80 text-[11px]">
+                  Domain: {lead.domain || '—'}
+                  {lead.website ? ` · ${lead.website}` : ''}
+                </span>
+              </div>
+
+              <div>
+                <span className="text-text-secondary block font-medium">Status Verifikasi Kontak</span>
                 <span className="font-semibold text-brand-primary mt-0.5 block">
                   {VERIFICATION_STATUS_LABELS[lead.verification_status]}
                 </span>
@@ -165,37 +223,34 @@ export function LeadDetailView({
               </div>
 
               <div>
-                <span className="text-text-secondary block font-medium">Data Google Business Profile</span>
+                <span className="text-text-secondary block font-medium">Website & GBP</span>
                 <span className="font-medium text-brand-primary mt-0.5 block">
-                  GBP: {lead.verified_gbp ? 'Terverifikasi' : 'Belum / Tidak'} · Rating: {lead.rating || '—'} ({lead.jumlah_ulasan || 0} ulasan)
+                  Web: {lead.status_web || '—'} · GBP: {lead.verified_gbp ? 'Terverifikasi' : '—'}
                 </span>
-                <span className="text-text-secondary/80 text-[11px]">
-                  Foto: {lead.jumlah_foto || 0} foto
-                </span>
-              </div>
-
-              <div>
-                <span className="text-text-secondary block font-medium">Website & Medsos</span>
-                <span className="font-medium text-brand-primary mt-0.5 block">
-                  Web: {lead.status_web || '—'}
-                </span>
-                {lead.url_medsos && (
+                {lead.website && (
                   <a
-                    href={lead.url_medsos.startsWith('http') ? lead.url_medsos : `https://${lead.url_medsos}`}
+                    href={lead.website.startsWith('http') ? lead.website : `https://${lead.website}`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="text-brand-accent-strong hover:underline text-[11px] inline-flex items-center gap-1 mt-0.5"
                   >
-                    <span>{lead.url_medsos}</span>
+                    <span>{lead.website}</span>
                     <ExternalLink className="w-2.5 h-2.5" />
                   </a>
                 )}
               </div>
 
-              {lead.alamat && (
-                <div className="sm:col-span-2">
-                  <span className="text-text-secondary block font-medium">Alamat Lengkap</span>
-                  <p className="text-text-primary mt-0.5">{lead.alamat}</p>
+              {lead.layanan_pintu_masuk && (
+                <div>
+                  <span className="text-text-secondary block font-medium">Layanan Pintu Masuk</span>
+                  <span className="text-brand-primary font-semibold">{lead.layanan_pintu_masuk}</span>
+                </div>
+              )}
+
+              {lead.sumber_lead && (
+                <div>
+                  <span className="text-text-secondary block font-medium">Sumber Lead</span>
+                  <span className="text-brand-primary font-medium">{lead.sumber_lead}</span>
                 </div>
               )}
 
@@ -206,17 +261,35 @@ export function LeadDetailView({
                 </div>
               )}
 
-              {lead.sub_kelompok && (
+              {lead.bukti_url && (
                 <div>
-                  <span className="text-text-secondary block font-medium">Sub-Kelompok</span>
-                  <span className="text-brand-primary font-medium">{lead.sub_kelompok}</span>
+                  <span className="text-text-secondary block font-medium">URL Bukti / Celah</span>
+                  <a
+                    href={lead.bukti_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-brand-accent-strong hover:underline inline-flex items-center gap-1 break-all"
+                  >
+                    <span>{lead.bukti_url}</span>
+                    <ExternalLink className="w-3 h-3 flex-shrink-0" />
+                  </a>
                 </div>
               )}
             </div>
 
-            {/* Pitch Strategy */}
+            {lead.celah_terlihat && (
+              <div className="p-3.5 bg-sky-50/70 border border-sky-200 rounded-xl">
+                <span className="text-xs font-bold text-sky-900 block mb-1">
+                  Celah Terlihat:
+                </span>
+                <p className="text-xs sm:text-sm text-sky-950 leading-relaxed">
+                  {lead.celah_terlihat}
+                </p>
+              </div>
+            )}
+
             {lead.strategi_pitch && (
-              <div className="mt-4 p-3.5 bg-accent-surface border border-brand-accent/20 rounded-xl">
+              <div className="p-3.5 bg-accent-surface border border-brand-accent/20 rounded-xl">
                 <span className="text-xs font-bold text-brand-accent-strong block mb-1">
                   Strategi & Sudut Pandang Pitching:
                 </span>
@@ -226,13 +299,119 @@ export function LeadDetailView({
               </div>
             )}
 
-            {/* Catatan Tambahan */}
+            {(lead.email_draft_subject || lead.email_draft_body) && (
+              <div className="p-3.5 bg-surface border border-border rounded-xl space-y-1.5 text-xs">
+                <span className="font-bold text-brand-primary block">
+                  Draf Email: {lead.email_draft_subject || '—'}
+                </span>
+                {lead.email_draft_body && (
+                  <p className="text-text-secondary whitespace-pre-wrap leading-relaxed">
+                    {lead.email_draft_body}
+                  </p>
+                )}
+              </div>
+            )}
+
             {lead.catatan && (
               <div className="p-3 bg-surface border border-border rounded-xl text-xs text-text-secondary">
                 <strong className="text-brand-primary">Catatan:</strong> {lead.catatan}
               </div>
             )}
           </div>
+
+          {/* Ringkasan Telemetri Email */}
+          {(lead.email || emailEvents.length > 0) && (
+            <div className="bg-white border border-border rounded-2xl p-5 shadow-xs space-y-4">
+              <div className="flex items-center justify-between border-b border-border pb-3">
+                <div className="flex items-center gap-2">
+                  <Activity className="w-4 h-4 text-sky-700" />
+                  <h2 className="text-base font-bold text-brand-primary">
+                    Ringkasan & Event Email (Brevo)
+                  </h2>
+                </div>
+                {lead.status_email_terakhir && (
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-sky-50 text-sky-800 border border-sky-200">
+                    {EMAIL_EVENT_LABELS[lead.status_email_terakhir as EmailEventType] ||
+                      lead.status_email_terakhir}
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div className="p-3 bg-surface rounded-xl border border-border">
+                  <span className="text-text-secondary block">Dikirim Terakhir</span>
+                  <span className="font-semibold text-brand-primary mt-0.5 block">
+                    {formatTs(lead.email_terakhir_dikirim_pada)}
+                  </span>
+                </div>
+                <div className="p-3 bg-surface rounded-xl border border-border">
+                  <span className="text-text-secondary block">Delivered</span>
+                  <span className="font-semibold text-brand-primary mt-0.5 block">
+                    {formatTs(lead.email_terakhir_delivered_pada)}
+                  </span>
+                </div>
+                <div className="p-3 bg-surface rounded-xl border border-border">
+                  <span className="text-text-secondary block">Opened / Klik</span>
+                  <span className="font-semibold text-brand-primary mt-0.5 block">
+                    {lead.jumlah_opened || 0}x open · {lead.jumlah_klik || 0}x klik
+                  </span>
+                  {lead.email_pertama_dibuka_pada && (
+                    <span className="text-[11px] text-text-secondary block">
+                      Awal: {formatTs(lead.email_pertama_dibuka_pada)}
+                    </span>
+                  )}
+                </div>
+                <div className="p-3 bg-surface rounded-xl border border-border">
+                  <span className="text-text-secondary block">Follow-up / Balasan</span>
+                  <span className="font-semibold text-brand-primary mt-0.5 block">
+                    {lead.balasan_terakhir_pada
+                      ? `Dibalas ${formatTs(lead.balasan_terakhir_pada)}`
+                      : formatTs(lead.followup_email_berikutnya_pada)}
+                  </span>
+                </div>
+              </div>
+
+              {emailEvents.length > 0 && (
+                <div className="space-y-2 pt-2">
+                  <h3 className="text-xs font-bold text-text-secondary uppercase tracking-wider">
+                    Log Event Brevo ({emailEvents.length})
+                  </h3>
+                  <div className="space-y-2 max-h-64 overflow-y-auto">
+                    {emailEvents.map((ev) => {
+                      const evBadge = EMAIL_EVENT_BADGES[ev.event] || {
+                        bg: 'bg-slate-50',
+                        text: 'text-slate-700',
+                        border: 'border-slate-200',
+                      };
+                      return (
+                        <div
+                          key={ev.id}
+                          className="p-2.5 bg-surface border border-border rounded-lg text-xs flex items-center justify-between gap-3"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${evBadge.bg} ${evBadge.text} ${evBadge.border}`}
+                            >
+                              {EMAIL_EVENT_LABELS[ev.event] || ev.event}
+                            </span>
+                            <span className="font-mono text-[11px] text-text-secondary truncate">
+                              {ev.provider_message_id}
+                            </span>
+                            {ev.alasan && (
+                              <span className="text-rose-700 truncate">{ev.alasan}</span>
+                            )}
+                          </div>
+                          <span className="text-text-secondary whitespace-nowrap text-[11px]">
+                            {formatTs(ev.terjadi_pada)}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Timeline Interaksi */}
           <div className="bg-white border border-border rounded-2xl p-5 shadow-xs space-y-4">
@@ -251,6 +430,7 @@ export function LeadDetailView({
                     lead,
                     targetStatus: lead.status,
                     interactionType: 'catatan',
+                    defaultChannel: defaultActionChannel,
                     title: 'Tambah Catatan Interaksi',
                   })
                 }
@@ -271,17 +451,27 @@ export function LeadDetailView({
                     key={item.id}
                     className="p-3.5 bg-surface border border-border rounded-xl text-xs space-y-1"
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-brand-primary">
-                        {INTERACTION_TYPE_LABELS[item.jenis] || item.jenis}
-                      </span>
-                      <span className="text-text-secondary">
-                        {new Date(item.terjadi_pada).toLocaleString('id-ID', {
-                          dateStyle: 'medium',
-                          timeStyle: 'short',
-                        })}
-                      </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-brand-primary">
+                          {INTERACTION_TYPE_LABELS[item.jenis] || item.jenis}
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded bg-white border border-border text-[10px] font-semibold uppercase text-text-secondary">
+                          {item.channel}
+                        </span>
+                      </div>
+                      <span className="text-text-secondary">{formatTs(item.terjadi_pada)}</span>
                     </div>
+                    {item.subjek_email && (
+                      <p className="font-semibold text-brand-primary pt-0.5">
+                        Subjek: {item.subjek_email}
+                      </p>
+                    )}
+                    {item.provider_message_id && (
+                      <p className="font-mono text-[11px] text-text-secondary">
+                        MID: {item.provider_message_id}
+                      </p>
+                    )}
                     {item.isi && (
                       <p className="text-text-secondary leading-relaxed pt-1 whitespace-pre-wrap">
                         {item.isi}
@@ -297,9 +487,7 @@ export function LeadDetailView({
           <div className="bg-white border border-border rounded-2xl p-5 shadow-xs space-y-4">
             <div className="flex items-center gap-2 border-b border-border pb-3">
               <History className="w-4 h-4 text-brand-primary" />
-              <h2 className="text-base font-bold text-brand-primary">
-                Jejak Audit Status
-              </h2>
+              <h2 className="text-base font-bold text-brand-primary">Jejak Audit Status</h2>
             </div>
 
             <div className="space-y-2">
@@ -336,7 +524,7 @@ export function LeadDetailView({
           </div>
         </div>
 
-        {/* Right Column: Contextual Action Panel (Enforcing Business Rules) */}
+        {/* Right Column: Contextual Action Panel */}
         <div className="space-y-6">
           <div className="bg-white border border-border rounded-2xl p-5 shadow-xs space-y-4 sticky top-20">
             <div className="border-b border-border pb-3">
@@ -348,7 +536,6 @@ export function LeadDetailView({
               </p>
             </div>
 
-            {/* Outside operational hours notification */}
             {!operationalStatus.isInOperationalWindow && (
               <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-start gap-2">
                 <Clock className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
@@ -358,9 +545,7 @@ export function LeadDetailView({
               </div>
             )}
 
-            {/* Contextual Action Buttons */}
             <div className="space-y-2.5">
-              {/* STATUS: riset */}
               {lead.status === 'riset' && (
                 <>
                   <button
@@ -371,8 +556,8 @@ export function LeadDetailView({
                         lead,
                         targetStatus: isTier4 ? 'benchmark_only' : 'terverifikasi',
                         targetVerificationStatus: 'terverifikasi',
-                        title: isTier4 ? 'Set Benchmark Only' : 'Tandai Nomor Terverifikasi',
-                        defaultNote: 'Nomor aktif dan valid untuk penawaran',
+                        title: isTier4 ? 'Set Benchmark Only' : 'Tandai Kontak Terverifikasi',
+                        defaultNote: 'Kontak aktif dan valid untuk penawaran',
                       })
                     }
                     className="w-full py-2.5 px-4 bg-brand-primary text-white text-xs font-semibold rounded-lg hover:bg-brand-primary/90 transition-colors cursor-pointer text-center"
@@ -405,7 +590,7 @@ export function LeadDetailView({
                         targetVerificationStatus: 'tidak_layak',
                         title: 'Tandai Tidak Layak',
                         isDestructive: true,
-                        defaultNote: 'Nomor tidak aktif / salah sambung',
+                        defaultNote: 'Kontak tidak aktif / tidak memenuhi syarat',
                       })
                     }
                     className="w-full py-2.5 px-4 bg-white border border-rose-200 text-xs font-semibold text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer text-center"
@@ -415,7 +600,6 @@ export function LeadDetailView({
                 </>
               )}
 
-              {/* STATUS: terverifikasi or hold */}
               {(lead.status === 'terverifikasi' || lead.status === 'hold') && (
                 <>
                   {!isTier4 ? (
@@ -452,16 +636,15 @@ export function LeadDetailView({
 
                   {!isVerifiedForSend && (
                     <p className="text-[11px] text-rose-600">
-                      Terkunci: Nomor belum terverifikasi (Aturan #4).
+                      Terkunci: Kontak belum terverifikasi (Aturan #4).
                     </p>
                   )}
                 </>
               )}
 
-              {/* STATUS: siap_kirim */}
               {lead.status === 'siap_kirim' && (
                 <>
-                  {waUrl && (
+                  {waUrl && ch !== 'email' && (
                     <a
                       href={waUrl}
                       target="_blank"
@@ -473,6 +656,15 @@ export function LeadDetailView({
                       <ExternalLink className="w-3 h-3" />
                     </a>
                   )}
+                  {mailUrl && ch !== 'whatsapp' && (
+                    <a
+                      href={mailUrl}
+                      className="w-full py-2.5 px-4 bg-sky-700 text-white text-xs font-semibold rounded-lg hover:bg-sky-800 transition-colors flex items-center justify-center gap-1.5 shadow-xs"
+                    >
+                      <Mail className="w-3.5 h-3.5" />
+                      <span>1. Buka Email</span>
+                    </a>
+                  )}
 
                   <button
                     type="button"
@@ -482,8 +674,13 @@ export function LeadDetailView({
                         lead,
                         targetStatus: 'terkirim',
                         interactionType: 'penawaran',
+                        defaultChannel: defaultActionChannel,
+                        defaultSubject: lead.email_draft_subject || undefined,
                         title: '2. Tandai Penawaran Terkirim',
-                        defaultNote: 'Pesan penawaran pertama dikirim manual via WA Business',
+                        defaultNote:
+                          defaultActionChannel === 'email'
+                            ? 'Penawaran pertama dikirim via Email B2B'
+                            : 'Pesan penawaran pertama dikirim via WhatsApp',
                       })
                     }
                     className="w-full py-2.5 px-4 bg-brand-primary text-white text-xs font-semibold rounded-lg hover:bg-brand-primary/90 transition-colors cursor-pointer text-center"
@@ -493,7 +690,6 @@ export function LeadDetailView({
                 </>
               )}
 
-              {/* STATUS: terkirim or followup_1 */}
               {(lead.status === 'terkirim' || lead.status === 'followup_1') && (
                 <>
                   <button
@@ -505,8 +701,9 @@ export function LeadDetailView({
                         lead,
                         targetStatus: nextStatus,
                         interactionType: nextStatus,
+                        defaultChannel: defaultActionChannel,
                         title: `Catat ${nextStatus === 'followup_1' ? 'Follow-up 1' : 'Follow-up 2'}`,
-                        defaultNote: `Follow-up ${nextStatus === 'followup_1' ? 'pertama' : 'kedua'} via WA Business`,
+                        defaultNote: `Follow-up ${nextStatus === 'followup_1' ? 'pertama' : 'kedua'} via ${defaultActionChannel === 'email' ? 'Email' : 'WhatsApp'}`,
                       });
                     }}
                     className="w-full py-2.5 px-4 bg-brand-primary text-white text-xs font-semibold rounded-lg hover:bg-brand-primary/90 transition-colors cursor-pointer text-center"
@@ -522,8 +719,9 @@ export function LeadDetailView({
                         lead,
                         targetStatus: 'replied',
                         interactionType: 'balasan_masuk',
+                        defaultChannel: defaultActionChannel,
                         title: 'Catat Balasan Masuk',
-                        defaultNote: 'Prospek memberikan balasan via WA',
+                        defaultNote: `Prospek memberikan balasan via ${defaultActionChannel === 'email' ? 'Email' : 'WhatsApp'}`,
                       })
                     }
                     className="w-full py-2.5 px-4 bg-white border border-border text-xs font-semibold text-brand-primary hover:bg-surface rounded-lg transition-colors cursor-pointer text-center"
@@ -549,7 +747,6 @@ export function LeadDetailView({
                 </>
               )}
 
-              {/* STATUS: followup_2 (Rule #1 enforcement: max 2 follow-ups) */}
               {lead.status === 'followup_2' && (
                 <div className="space-y-2">
                   <div className="p-3 bg-purple-50 border border-purple-200 rounded-xl text-xs text-purple-900">
@@ -580,6 +777,7 @@ export function LeadDetailView({
                         lead,
                         targetStatus: 'replied',
                         interactionType: 'balasan_masuk',
+                        defaultChannel: defaultActionChannel,
                         title: 'Catat Balasan Masuk',
                       })
                     }
@@ -590,7 +788,6 @@ export function LeadDetailView({
                 </div>
               )}
 
-              {/* STATUS: pause */}
               {lead.status === 'pause' && (
                 <div className="space-y-2">
                   <p className="text-xs text-text-secondary">
@@ -604,6 +801,7 @@ export function LeadDetailView({
                         lead,
                         targetStatus: 'replied',
                         interactionType: 'balasan_masuk',
+                        defaultChannel: defaultActionChannel,
                         title: 'Catat Balasan Masuk',
                       })
                     }
@@ -614,7 +812,6 @@ export function LeadDetailView({
                 </div>
               )}
 
-              {/* Global Final Transitions for active leads */}
               {!['closed', 'do_not_contact', 'benchmark_only'].includes(lead.status) && (
                 <div className="pt-3 border-t border-border space-y-2">
                   <button
@@ -656,7 +853,6 @@ export function LeadDetailView({
         </div>
       </div>
 
-      {/* Action Dialog Modal */}
       <LeadActionModal
         config={modalConfig}
         onClose={() => setModalConfig(null)}

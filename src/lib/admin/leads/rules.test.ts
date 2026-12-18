@@ -171,7 +171,7 @@ describe('Admin Nalar Leads Business Rules', () => {
         verification_status: 'parsial',
       });
       expect(res.allowed).toBe(true);
-      expect(res.warning).toContain('Nomor terverifikasi parsial');
+      expect(res.warning).toContain('Kontak terverifikasi parsial');
     });
   });
 

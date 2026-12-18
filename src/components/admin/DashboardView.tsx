@@ -2,8 +2,9 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { Lead } from '@/lib/admin/leads/types';
-import { buildLeadWhatsAppUrl } from '@/lib/admin/leads/rules';
+import { Lead, EmailOperationalStatus } from '@/lib/admin/leads/types';
+import { buildLeadWhatsAppUrl, buildLeadMailtoUrl } from '@/lib/admin/leads/rules';
+import { CHANNEL_UTAMA_LABELS, CHANNEL_UTAMA_BADGES } from '@/lib/admin/leads/constants';
 import { LeadActionModal, ActionModalConfig } from './LeadActionModal';
 import {
   Send,
@@ -11,6 +12,7 @@ import {
   AlertCircle,
   ExternalLink,
   ChevronRight,
+  Mail,
 } from 'lucide-react';
 
 interface DashboardViewProps {
@@ -18,6 +20,7 @@ interface DashboardViewProps {
     totalLeads: number;
     statusCounts: Record<string, number>;
     tierCounts: Record<number, number>;
+    channelCounts?: Record<string, number>;
     operationalStatus: {
       isOperationalDay: boolean;
       isOperationalHour: boolean;
@@ -28,6 +31,7 @@ interface DashboardViewProps {
       currentTimeWIB: string;
       waAccounts?: number;
     };
+    emailOperationalStatus?: EmailOperationalStatus;
     dueLeads: Array<{
       lead: Lead;
       daysOverdue: number;
@@ -45,6 +49,7 @@ export function DashboardView({ summary }: DashboardViewProps) {
     statusCounts,
     tierCounts,
     operationalStatus,
+    emailOperationalStatus,
     dueLeads,
     newestSiapKirim,
   } = summary;
@@ -53,7 +58,7 @@ export function DashboardView({ summary }: DashboardViewProps) {
 
   return (
     <div className="space-y-6">
-      {/* Top Banner: Slot Kirim & Operational Hours */}
+      {/* Top Banner: Slot Kirim WhatsApp */}
       <div className="bg-white border border-border rounded-2xl p-5 shadow-xs">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-start sm:items-center gap-3.5">
@@ -69,7 +74,7 @@ export function DashboardView({ summary }: DashboardViewProps) {
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-base font-bold text-brand-primary">
-                  Slot Kirim Hari Ini
+                  Slot Kirim WhatsApp Hari Ini
                 </h2>
                 <span
                   className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${
@@ -120,6 +125,53 @@ export function DashboardView({ summary }: DashboardViewProps) {
           </div>
         </div>
       </div>
+
+      {/* Parallel Banner: Slot Kirim Email B2B */}
+      {emailOperationalStatus && (
+        <div className="bg-white border border-border rounded-2xl p-5 shadow-xs">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="flex items-start sm:items-center gap-3.5">
+              <div className="p-3 rounded-xl flex-shrink-0 bg-sky-50 text-sky-700">
+                <Mail className="w-6 h-6" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-base font-bold text-brand-primary">
+                    Operasional Email B2B Hari Ini
+                  </h2>
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-sky-100 text-sky-800">
+                    {emailOperationalStatus.emailAccounts} pengirim aktif
+                  </span>
+                </div>
+                <p className="text-xs text-text-secondary mt-0.5">
+                  Pengirim: <span className="font-mono">{emailOperationalStatus.emailSenderAddress}</span> · Lead Email: <strong>{emailOperationalStatus.totalEmailLeads}</strong> · Delivered: <strong>{emailOperationalStatus.deliveredCount}</strong> · Opened: <strong>{emailOperationalStatus.openedLeadsCount}</strong> · Bounce: <strong>{emailOperationalStatus.bounceCount}</strong>
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-4 border-t md:border-t-0 pt-3 md:pt-0 border-border">
+              <div className="text-right">
+                <span className="text-2xl font-black text-brand-primary">
+                  {emailOperationalStatus.slotsUsedToday} / {emailOperationalStatus.maxDailySlots}
+                </span>
+                <p className="text-xs text-text-secondary">
+                  {emailOperationalStatus.slotsRemaining > 0
+                    ? `Tersisa ${emailOperationalStatus.slotsRemaining} kuota email hari ini`
+                    : `Batas kuota email ${emailOperationalStatus.maxDailySlots}/${emailOperationalStatus.maxDailySlots} tercapai`}
+                </p>
+              </div>
+
+              <Link
+                href="/admin/antrean?tab=email"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-sky-700 text-white text-xs font-semibold rounded-lg hover:bg-sky-800 transition-colors"
+              >
+                <span>Antrean Email</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Summary Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
@@ -229,6 +281,7 @@ export function DashboardView({ summary }: DashboardViewProps) {
                           lead,
                           targetStatus,
                           interactionType: targetStatus,
+                          defaultChannel: lead.channel_utama === 'email' ? 'email' : 'whatsapp',
                           title: `Catat ${targetStatus === 'followup_1' ? 'Follow-up 1' : 'Follow-up 2'}`,
                         });
                       }}
@@ -243,6 +296,7 @@ export function DashboardView({ summary }: DashboardViewProps) {
                           lead,
                           targetStatus: 'replied',
                           interactionType: 'balasan_masuk',
+                          defaultChannel: lead.channel_utama === 'email' ? 'email' : 'whatsapp',
                           title: 'Catat Balasan Masuk',
                         })
                       }
@@ -282,13 +336,17 @@ export function DashboardView({ summary }: DashboardViewProps) {
             ) : (
               newestSiapKirim.map((lead) => {
                 const waUrl = buildLeadWhatsAppUrl(lead.nomor_telepon);
+                const mailUrl = buildLeadMailtoUrl(lead.email);
+                const ch = lead.channel_utama || 'whatsapp';
+                const chBadge = CHANNEL_UTAMA_BADGES[ch];
+
                 return (
                   <div
                     key={lead.id}
                     className="p-3.5 bg-surface border border-border rounded-xl flex items-center justify-between gap-3"
                   >
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <Link
                           href={`/admin/leads/${lead.id}`}
                           className="font-semibold text-sm text-brand-primary hover:underline truncate"
@@ -297,6 +355,11 @@ export function DashboardView({ summary }: DashboardViewProps) {
                         </Link>
                         <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-teal-100 text-teal-800">
                           Tier {lead.tier}
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${chBadge.bg} ${chBadge.text} ${chBadge.border}`}
+                        >
+                          {CHANNEL_UTAMA_LABELS[ch]}
                         </span>
                       </div>
                       <p className="text-xs text-text-secondary mt-0.5">
@@ -310,7 +373,7 @@ export function DashboardView({ summary }: DashboardViewProps) {
                     </div>
 
                     <div className="flex items-center gap-1.5 flex-shrink-0">
-                      {waUrl && (
+                      {waUrl && ch !== 'email' && (
                         <a
                           href={waUrl}
                           target="_blank"
@@ -321,6 +384,15 @@ export function DashboardView({ summary }: DashboardViewProps) {
                           <ExternalLink className="w-3 h-3" />
                         </a>
                       )}
+                      {mailUrl && ch === 'email' && (
+                        <a
+                          href={mailUrl}
+                          className="px-2.5 py-1.5 bg-sky-50 text-sky-800 border border-sky-200 text-xs font-semibold rounded-lg hover:bg-sky-100 transition-colors inline-flex items-center gap-1"
+                        >
+                          <Mail className="w-3 h-3" />
+                          <span>Email</span>
+                        </a>
+                      )}
                       <button
                         type="button"
                         onClick={() =>
@@ -328,8 +400,12 @@ export function DashboardView({ summary }: DashboardViewProps) {
                             lead,
                             targetStatus: 'terkirim',
                             interactionType: 'penawaran',
+                            defaultChannel: ch === 'email' ? 'email' : 'whatsapp',
                             title: 'Tandai Penawaran Terkirim',
-                            defaultNote: 'Penawaran dikirim via WA Business',
+                            defaultNote:
+                              ch === 'email'
+                                ? 'Penawaran dikirim via Email B2B'
+                                : 'Penawaran dikirim via WhatsApp',
                           })
                         }
                         className="px-2.5 py-1.5 bg-brand-primary text-white text-xs font-semibold rounded-lg hover:bg-brand-primary/90 transition-colors cursor-pointer"
@@ -345,12 +421,10 @@ export function DashboardView({ summary }: DashboardViewProps) {
         </div>
       </div>
 
-      {/* Action Dialog Modal */}
       <LeadActionModal
         config={modalConfig}
         onClose={() => setModalConfig(null)}
         onSuccess={() => {
-          // Hard reload or router refresh triggers server re-fetch
           window.location.reload();
         }}
       />

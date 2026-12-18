@@ -194,5 +194,35 @@ describe('/api/internal/settings route', () => {
         true
       );
     });
+
+    it('updates email settings (maxDailyEmailSlots, emailAccounts, emailSenderAddress) and rejects invalid email', async () => {
+      const badReq = createAuthRequest('PATCH', { emailSenderAddress: 'not-an-email' });
+      const badRes = await patchSettings(badReq);
+      expect(badRes.status).toBe(400);
+
+      mockUpdateOperationalSettings.mockResolvedValueOnce({
+        maxDailySlots: 5,
+        waAccounts: 2,
+        maxDailyEmailSlots: 40,
+        emailAccounts: 2,
+        emailSenderAddress: 'outreach@nalarsolusidigital.my.id',
+      });
+
+      const req = createAuthRequest('PATCH', {
+        maxDailyEmailSlots: 40,
+        emailAccounts: 2,
+        emailSenderAddress: 'OUTREACH@nalarsolusidigital.my.id',
+      });
+      const res = await patchSettings(req);
+      expect(res.status).toBe(200);
+      expect(mockUpdateOperationalSettings).toHaveBeenCalledWith(
+        {
+          maxDailyEmailSlots: 40,
+          emailAccounts: 2,
+          emailSenderAddress: 'outreach@nalarsolusidigital.my.id',
+        },
+        true
+      );
+    });
   });
 });
