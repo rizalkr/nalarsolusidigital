@@ -156,10 +156,127 @@ export interface EmailOperationalStatus {
   emailAccounts: number;
   emailSenderAddress: string;
   totalEmailLeads: number;
+  sentLeadsCount: number;
   deliveredCount: number;
   openedLeadsCount: number;
+  clickedLeadsCount: number;
   bounceCount: number;
   repliedCount: number;
+}
+
+export type DashboardChannelFilter = 'all' | ChannelUtama;
+
+export type DashboardTrendDays = 7 | 14 | 30;
+
+export type DashboardLeadSnapshot = Pick<
+  Lead,
+  | 'id'
+  | 'tier'
+  | 'status'
+  | 'verification_status'
+  | 'nama_bisnis'
+  | 'kota'
+  | 'wilayah'
+  | 'sektor'
+  | 'batch_riset'
+  | 'nomor_telepon'
+  | 'email'
+  | 'domain'
+  | 'channel_utama'
+  | 'skor'
+  | 'strategi_pitch'
+  | 'status_email_terakhir'
+  | 'jumlah_opened'
+  | 'jumlah_klik'
+  | 'email_terakhir_dikirim_pada'
+  | 'email_terakhir_delivered_pada'
+  | 'email_terakhir_dibuka_pada'
+  | 'followup_email_berikutnya_pada'
+  | 'balasan_terakhir_pada'
+  | 'updated_at'
+>;
+
+export interface DashboardInteractionSnapshot {
+  lead_id: string;
+  jenis: InteractionType;
+  channel: InteractionChannel | string;
+  terjadi_pada: string;
+}
+
+export interface DashboardEmailEventSnapshot {
+  lead_id: string;
+  event: EmailEventType;
+  terjadi_pada: string;
+}
+
+export interface RecentEmailEventItem {
+  id: string;
+  lead_id: string;
+  lead_name: string;
+  event: EmailEventType;
+  email_tujuan: string;
+  link_diklik: string | null;
+  alasan: string | null;
+  terjadi_pada: string;
+}
+
+export interface ChannelComparisonRow {
+  channel: ChannelUtama;
+  label: string;
+  totalLeads: number;
+  siapKirim: number;
+  contacted: number;
+  repliedAndClosed: number;
+  closed: number;
+  replyRate: number | null;
+  closeRate: number | null;
+}
+
+export interface DimensionBreakdownRow {
+  key: string;
+  label: string;
+  totalLeads: number;
+  siapKirim: number;
+  contacted: number;
+  repliedAndClosed: number;
+  closed: number;
+  replyRate: number | null;
+}
+
+export interface DailyTrendPoint {
+  date: string;
+  label: string;
+  waPenawaran: number;
+  emailPenawaran: number;
+  followup: number;
+  balasan: number;
+  emailDelivered: number;
+  emailOpened: number;
+  emailClicked: number;
+  emailBounce: number;
+}
+
+export interface DashboardDueLeadItem {
+  lead: Lead;
+  daysOverdue: number;
+  lastInteractionDate: string | null;
+}
+
+export interface DashboardSummary {
+  totalLeads: number;
+  statusCounts: Record<string, number>;
+  tierCounts: Record<number, number>;
+  channelCounts: Record<ChannelUtama, number>;
+  operationalStatus: OperationalWindowStatus;
+  emailOperationalStatus: EmailOperationalStatus;
+  dueLeads: DashboardDueLeadItem[];
+  newestSiapKirim: Lead[];
+  referenceDateIso: string;
+  dashboardLeads: DashboardLeadSnapshot[];
+  recentInteractions30d: DashboardInteractionSnapshot[];
+  recentEmailEvents30d: DashboardEmailEventSnapshot[];
+  latestEmailEvents: RecentEmailEventItem[];
+  operationalSettings: OperationalSettings;
 }
 
 export interface OperationalSettings {

@@ -15,6 +15,11 @@ import {
   EmailEventType,
   OperationalSettings,
   EmailOperationalStatus,
+  DashboardLeadSnapshot,
+  DashboardInteractionSnapshot,
+  DashboardEmailEventSnapshot,
+  RecentEmailEventItem,
+  DashboardSummary,
 } from './types';
 import {
   DEFAULT_MAX_DAILY_SENDS,
@@ -23,7 +28,9 @@ import {
   DEFAULT_EMAIL_ACCOUNTS,
   DEFAULT_EMAIL_SENDER,
   BOUNCE_EMAIL_EVENTS,
+  CONTACTED_LEAD_STATUSES,
 } from './constants';
+import { computeLeadFunnelMetrics } from './dashboard-metrics';
 import {
   canTransition,
   getOperationalWindowStatus,
@@ -81,6 +88,7 @@ export interface ListLeadsParams {
   tier?: number;
   status?: LeadStatus;
   wilayah?: string;
+  sektor?: string;
   verification_status?: VerificationStatus;
   channel_utama?: ChannelUtama;
   batch_riset?: string;
@@ -136,6 +144,10 @@ async function fetchLeadsUncached(
 
   if (params.wilayah) {
     query = query.eq('wilayah', params.wilayah);
+  }
+
+  if (params.sektor) {
+    query = query.eq('sektor', params.sektor);
   }
 
   if (params.verification_status) {
@@ -652,51 +664,140 @@ export async function updateOperationalSettings(
   return getOperationalSettings(true);
 }
 
+async function fetchAllPaginated<T>(
+  fetchPage: (
+    from: number,
+    to: number
+  ) => Promise<{ data: T[] | null; error: { message: string } | null }>
+): Promise<T[]> {
+  const pageSize = 1000;
+  const maxPages = 50;
+  const rows: T[] = [];
+
+  for (let page = 0; page < maxPages; page++) {
+    const from = page * pageSize;
+    const to = from + pageSize - 1;
+    const { data, error } = await fetchPage(from, to);
+
+    if (error) {
+      throw new Error(error.message);
+    }
+
+    if (!data || data.length === 0) {
+      break;
+    }
+
+    rows.push(...data);
+    if (data.length < pageSize) {
+      break;
+    }
+  }
+
+  return rows;
+}
+
+function getStartOfWibWindowIso(wibTodayString: string, trailingDays: number): string {
+  const endNoonUtcMs = new Date(`${wibTodayString}T12:00:00+07:00`).getTime();
+  const startDate = new Date(endNoonUtcMs - (trailingDays - 1) * 24 * 60 * 60 * 1000);
+  const startWibDateStr = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+  }).format(startDate);
+  return new Date(`${startWibDateStr}T00:00:00+07:00`).toISOString();
+}
+
 async function fetchDashboardRawDataUncached(
   wibTodayString: string,
   useServiceRole: boolean = false
 ): Promise<{
-  allLeads: Lead[];
+  allLeads: DashboardLeadSnapshot[];
   waSlotsUsed: number;
   emailSlotsUsed: number;
   allInteractions: Interaction[];
+  recentEmailEvents30d: DashboardEmailEventSnapshot[];
+  latestEmailEventRows: Array<{
+    id: string;
+    lead_id: string;
+    event: EmailEventType;
+    email_tujuan: string;
+    link_diklik: string | null;
+    alasan: string | null;
+    terjadi_pada: string;
+  }>;
   operationalSettings: OperationalSettings;
 }> {
   const supabase = await getSupabase(useServiceRole);
   const startOfWibDay = new Date(`${wibTodayString}T00:00:00+07:00`).toISOString();
   const endOfWibDay = new Date(`${wibTodayString}T23:59:59+07:00`).toISOString();
+  const startOf30dWindow = getStartOfWibWindowIso(wibTodayString, 30);
 
-  const [leadsRes, waSentTodayRes, emailSentTodayRes, interactionsRes, settingsRes] =
-    await Promise.all([
-      supabase
+  const [
+    allLeads,
+    waSentTodayRes,
+    emailSentTodayRes,
+    allInteractions,
+    recentEmailEvents30d,
+    latestEmailEventsRes,
+    settingsRes,
+  ] = await Promise.all([
+    fetchAllPaginated<DashboardLeadSnapshot>(async (from, to) => {
+      const res = await supabase
         .from('leads')
         .select(
-          'id, tier, status, verification_status, nama_bisnis, kota, sektor, nomor_telepon, email, domain, channel_utama, strategi_pitch, status_email_terakhir, jumlah_opened, jumlah_klik, email_terakhir_delivered_pada, followup_email_berikutnya_pada, balasan_terakhir_pada, updated_at'
-        ),
-      supabase
+          'id, tier, status, verification_status, nama_bisnis, kota, wilayah, sektor, batch_riset, nomor_telepon, email, domain, channel_utama, skor, strategi_pitch, status_email_terakhir, jumlah_opened, jumlah_klik, email_terakhir_dikirim_pada, email_terakhir_delivered_pada, email_terakhir_dibuka_pada, followup_email_berikutnya_pada, balasan_terakhir_pada, updated_at'
+        )
+        .order('id', { ascending: true })
+        .range(from, to);
+      return {
+        data: (res.data as DashboardLeadSnapshot[] | null) ?? null,
+        error: res.error,
+      };
+    }),
+    supabase
+      .from('interactions')
+      .select('id', { count: 'exact', head: true })
+      .eq('jenis', 'penawaran')
+      .in('channel', ['whatsapp', 'wa_business'])
+      .gte('terjadi_pada', startOfWibDay)
+      .lte('terjadi_pada', endOfWibDay),
+    supabase
+      .from('interactions')
+      .select('id', { count: 'exact', head: true })
+      .eq('jenis', 'penawaran')
+      .eq('channel', 'email')
+      .gte('terjadi_pada', startOfWibDay)
+      .lte('terjadi_pada', endOfWibDay),
+    fetchAllPaginated<Interaction>(async (from, to) => {
+      const res = await supabase
         .from('interactions')
-        .select('id', { count: 'exact', head: true })
-        .eq('jenis', 'penawaran')
-        .in('channel', ['whatsapp', 'wa_business'])
-        .gte('terjadi_pada', startOfWibDay)
-        .lte('terjadi_pada', endOfWibDay),
-      supabase
-        .from('interactions')
-        .select('id', { count: 'exact', head: true })
-        .eq('jenis', 'penawaran')
-        .eq('channel', 'email')
-        .gte('terjadi_pada', startOfWibDay)
-        .lte('terjadi_pada', endOfWibDay),
-      supabase
-        .from('interactions')
-        .select('*')
-        .order('terjadi_pada', { ascending: false }),
-      supabase.from('settings').select('key, value'),
-    ]);
-
-  if (leadsRes.error) {
-    throw new Error(`Failed to load dashboard summary: ${leadsRes.error.message}`);
-  }
+        .select('id, lead_id, jenis, channel, terjadi_pada')
+        .order('terjadi_pada', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, to);
+      return {
+        data: (res.data as Interaction[] | null) ?? null,
+        error: res.error,
+      };
+    }),
+    fetchAllPaginated<DashboardEmailEventSnapshot>(async (from, to) => {
+      const res = await supabase
+        .from('email_events')
+        .select('lead_id, event, terjadi_pada')
+        .gte('terjadi_pada', startOf30dWindow)
+        .order('terjadi_pada', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, to);
+      return {
+        data: (res.data as DashboardEmailEventSnapshot[] | null) ?? null,
+        error: res.error,
+      };
+    }),
+    supabase
+      .from('email_events')
+      .select('id, lead_id, event, email_tujuan, link_diklik, alasan, terjadi_pada')
+      .order('terjadi_pada', { ascending: false })
+      .limit(10),
+    supabase.from('settings').select('key, value'),
+  ]);
 
   const operationalSettings = parseOperationalSettingsMap(
     settingsRes && !settingsRes.error
@@ -705,10 +806,23 @@ async function fetchDashboardRawDataUncached(
   );
 
   return {
-    allLeads: (leadsRes.data as Lead[]) || [],
+    allLeads,
     waSlotsUsed: waSentTodayRes.count || 0,
     emailSlotsUsed: emailSentTodayRes.count || 0,
-    allInteractions: (interactionsRes.data as Interaction[]) || [],
+    allInteractions,
+    recentEmailEvents30d,
+    latestEmailEventRows:
+      latestEmailEventsRes && !latestEmailEventsRes.error && Array.isArray(latestEmailEventsRes.data)
+        ? (latestEmailEventsRes.data as Array<{
+            id: string;
+            lead_id: string;
+            event: EmailEventType;
+            email_tujuan: string;
+            link_diklik: string | null;
+            alasan: string | null;
+            terjadi_pada: string;
+          }>)
+        : [],
     operationalSettings,
   };
 }
@@ -722,18 +836,12 @@ const getCachedDashboardRawData = unstable_cache(
 export async function getDashboardSummary(
   referenceDate: Date = new Date(),
   useServiceRole: boolean = false
-) {
+): Promise<DashboardSummary> {
   const wibTodayString = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Jakarta',
   }).format(referenceDate);
 
-  let rawData: {
-    allLeads: Lead[];
-    waSlotsUsed: number;
-    emailSlotsUsed: number;
-    allInteractions: Interaction[];
-    operationalSettings: OperationalSettings;
-  };
+  let rawData: Awaited<ReturnType<typeof fetchDashboardRawDataUncached>>;
 
   if (canUseCache()) {
     try {
@@ -745,46 +853,39 @@ export async function getDashboardSummary(
     rawData = await fetchDashboardRawDataUncached(wibTodayString, useServiceRole);
   }
 
-  const { allLeads, waSlotsUsed, emailSlotsUsed, allInteractions, operationalSettings } =
-    rawData;
+  const {
+    allLeads,
+    waSlotsUsed,
+    emailSlotsUsed,
+    allInteractions,
+    recentEmailEvents30d,
+    latestEmailEventRows,
+    operationalSettings,
+  } = rawData;
 
-  const statusCounts: Record<string, number> = {
-    siap_kirim: 0,
-    terkirim: 0,
-    followup_1: 0,
-    followup_2: 0,
-    pause: 0,
-    replied: 0,
-    closed: 0,
-    do_not_contact: 0,
-    benchmark_only: 0,
-    riset: 0,
-    hold: 0,
-    tidak_layak: 0,
-  };
+  const { statusCounts, tierCounts, channelCounts } = computeLeadFunnelMetrics(allLeads);
 
-  const tierCounts: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0 };
-  const channelCounts: Record<ChannelUtama, number> = {
-    whatsapp: 0,
-    email: 0,
-    keduanya: 0,
-  };
-
+  let emailSentLeadsCount = 0;
   let emailDeliveredCount = 0;
   let emailOpenedLeadsCount = 0;
+  let emailClickedLeadsCount = 0;
   let emailBounceCount = 0;
   let emailRepliedCount = 0;
 
-  allLeads.forEach((l) => {
-    statusCounts[l.status] = (statusCounts[l.status] || 0) + 1;
-    tierCounts[l.tier] = (tierCounts[l.tier] || 0) + 1;
+  const leadNameMap = new Map<string, string>();
+  const contactedSet = new Set<LeadStatus>(CONTACTED_LEAD_STATUSES);
 
+  allLeads.forEach((l) => {
+    leadNameMap.set(l.id, l.nama_bisnis);
     const ch = (l.channel_utama || 'whatsapp') as ChannelUtama;
-    channelCounts[ch] = (channelCounts[ch] || 0) + 1;
 
     if (ch === 'email' || ch === 'keduanya') {
+      if (l.email_terakhir_dikirim_pada || contactedSet.has(l.status)) {
+        emailSentLeadsCount++;
+      }
       if (l.email_terakhir_delivered_pada) emailDeliveredCount++;
       if ((l.jumlah_opened || 0) > 0) emailOpenedLeadsCount++;
+      if ((l.jumlah_klik || 0) > 0) emailClickedLeadsCount++;
       if (
         l.status_email_terakhir &&
         BOUNCE_EMAIL_EVENTS.includes(l.status_email_terakhir as EmailEventType)
@@ -811,8 +912,10 @@ export async function getDashboardSummary(
     emailAccounts: operationalSettings.emailAccounts,
     emailSenderAddress: operationalSettings.emailSenderAddress,
     totalEmailLeads: channelCounts.email + channelCounts.keduanya,
+    sentLeadsCount: emailSentLeadsCount,
     deliveredCount: emailDeliveredCount,
     openedLeadsCount: emailOpenedLeadsCount,
+    clickedLeadsCount: emailClickedLeadsCount,
     bounceCount: emailBounceCount,
     repliedCount: emailRepliedCount,
   };
@@ -840,7 +943,7 @@ export async function getDashboardSummary(
       const dueCheck = isFollowUpDue(lead, ints, referenceDate);
       if (dueCheck.isDue) {
         dueLeads.push({
-          lead,
+          lead: lead as Lead,
           daysOverdue: dueCheck.daysOverdue,
           lastInteractionDate: dueCheck.lastInteractionDate,
         });
@@ -856,7 +959,28 @@ export async function getDashboardSummary(
       (a, b) =>
         new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
     )
-    .slice(0, 5);
+    .slice(0, 5) as Lead[];
+
+  const startOf30dWindowMs = new Date(getStartOfWibWindowIso(wibTodayString, 30)).getTime();
+  const recentInteractions30d: DashboardInteractionSnapshot[] = allInteractions
+    .filter((i) => new Date(i.terjadi_pada).getTime() >= startOf30dWindowMs)
+    .map((i) => ({
+      lead_id: i.lead_id,
+      jenis: i.jenis,
+      channel: i.channel,
+      terjadi_pada: i.terjadi_pada,
+    }));
+
+  const latestEmailEvents: RecentEmailEventItem[] = latestEmailEventRows.map((ev) => ({
+    id: ev.id,
+    lead_id: ev.lead_id,
+    lead_name: leadNameMap.get(ev.lead_id) || 'Lead Tidak Ditemukan',
+    event: ev.event,
+    email_tujuan: ev.email_tujuan,
+    link_diklik: ev.link_diklik,
+    alasan: ev.alasan,
+    terjadi_pada: ev.terjadi_pada,
+  }));
 
   return {
     totalLeads: allLeads.length,
@@ -867,6 +991,12 @@ export async function getDashboardSummary(
     emailOperationalStatus,
     dueLeads,
     newestSiapKirim,
+    referenceDateIso: referenceDate.toISOString(),
+    dashboardLeads: allLeads,
+    recentInteractions30d,
+    recentEmailEvents30d,
+    latestEmailEvents,
+    operationalSettings,
   };
 }
 

@@ -37,6 +37,31 @@ export const BOUNCE_EMAIL_EVENTS: readonly EmailEventType[] = [
   'error',
 ] as const;
 
+export const ALL_LEAD_STATUSES: readonly LeadStatus[] = [
+  'riset',
+  'terverifikasi',
+  'hold',
+  'siap_kirim',
+  'terkirim',
+  'followup_1',
+  'followup_2',
+  'pause',
+  'replied',
+  'closed',
+  'tidak_layak',
+  'do_not_contact',
+  'benchmark_only',
+] as const;
+
+export const CONTACTED_LEAD_STATUSES: readonly LeadStatus[] = [
+  'terkirim',
+  'followup_1',
+  'followup_2',
+  'pause',
+  'replied',
+  'closed',
+] as const;
+
 export const LEAD_STATUS_LABELS: Record<LeadStatus, string> = {
   riset: 'Riset',
   terverifikasi: 'Terverifikasi',

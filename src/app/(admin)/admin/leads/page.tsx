@@ -16,7 +16,7 @@ import {
   ChannelUtama,
   EmailEventType,
 } from '@/lib/admin/leads/types';
-import { Search, ChevronLeft, ChevronRight, Plus, Mail } from 'lucide-react';
+import { Search, ChevronLeft, ChevronRight, Plus, Mail, X } from 'lucide-react';
 import { WaLinkButton } from '@/components/admin/WaLinkButton';
 
 export const dynamic = 'force-dynamic';
@@ -27,6 +27,7 @@ interface LeadsPageProps {
     tier?: string;
     status?: string;
     wilayah?: string;
+    sektor?: string;
     verification_status?: string;
     channel_utama?: string;
     batch_riset?: string;
@@ -59,6 +60,7 @@ export default async function LeadsPage({ searchParams }: LeadsPageProps) {
     params.balasan === 'yes' || params.balasan === 'no' ? params.balasan : undefined;
   const search = params.q || undefined;
   const wilayah = params.wilayah || undefined;
+  const sektor = params.sektor || undefined;
   const sortBy = (params.sort as 'updated_at' | 'nama_bisnis') || 'updated_at';
   const sortOrder = (params.order as 'asc' | 'desc') || 'desc';
 
@@ -70,6 +72,7 @@ export default async function LeadsPage({ searchParams }: LeadsPageProps) {
       tier,
       status,
       wilayah,
+      sektor,
       verification_status,
       channel_utama,
       batch_riset,
@@ -107,6 +110,37 @@ export default async function LeadsPage({ searchParams }: LeadsPageProps) {
       {/* Filter and Search Bar */}
       <div className="bg-white p-4 rounded-xl border border-border shadow-xs">
         <form method="GET" className="space-y-3">
+          {wilayah && <input type="hidden" name="wilayah" value={wilayah} />}
+          {sektor && <input type="hidden" name="sektor" value={sektor} />}
+          {(wilayah || sektor) && (
+            <div className="flex flex-wrap items-center gap-2 text-xs pb-1">
+              <span className="text-text-secondary font-medium">Filter aktif:</span>
+              {wilayah && (
+                <Link
+                  href={{
+                    pathname: '/admin/leads',
+                    query: { ...params, wilayah: undefined, page: undefined },
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-accent-surface text-brand-accent-strong font-semibold border border-brand-accent/30 hover:bg-brand-accent/20"
+                >
+                  <span>Wilayah: {wilayah}</span>
+                  <X className="w-3 h-3" />
+                </Link>
+              )}
+              {sektor && (
+                <Link
+                  href={{
+                    pathname: '/admin/leads',
+                    query: { ...params, sektor: undefined, page: undefined },
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-accent-surface text-brand-accent-strong font-semibold border border-brand-accent/30 hover:bg-brand-accent/20"
+                >
+                  <span>Sektor: {sektor}</span>
+                  <X className="w-3 h-3" />
+                </Link>
+              )}
+            </div>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
             {/* Search */}
             <div className="lg:col-span-2 relative">
