@@ -72,7 +72,8 @@ describe('Testimoni Component', () => {
     expect(figcaption).toHaveTextContent(`${first.role}, ${first.company}`);
 
     expect(screen.getByText(`Layanan: ${first.service}`)).toBeInTheDocument();
-    expect(screen.getByText('UW')).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByAltText('Logo CV Laban Etan Borepile')).toBeInTheDocument();
+    expect(screen.queryByText('UW')).not.toBeInTheDocument();
   });
 
   it('switches to a 2-column grid layout when 2 testimonials are provided', () => {
@@ -81,6 +82,8 @@ describe('Testimoni Component', () => {
     expect(grid).toBeInTheDocument();
     expect(grid).toHaveClass('md:grid-cols-2');
     expect(container.querySelectorAll('blockquote')).toHaveLength(2);
+    expect(screen.getByText('BS')).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByText('SA')).toHaveAttribute('aria-hidden', 'true');
   });
 
   it('switches to a 3-column grid layout when 3 testimonials are provided', () => {
@@ -89,6 +92,9 @@ describe('Testimoni Component', () => {
     expect(grid).toBeInTheDocument();
     expect(grid).toHaveClass('lg:grid-cols-3');
     expect(container.querySelectorAll('blockquote')).toHaveLength(3);
+    expect(screen.getByText('BS')).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByText('SA')).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByText('AW')).toHaveAttribute('aria-hidden', 'true');
   });
 
   it('returns null when items array is empty', () => {
@@ -108,7 +114,9 @@ describe('Testimoni Component', () => {
     expect(text).not.toMatch(/siap tender|\bSBU\b/i);
     expect(text).not.toMatch(/gmail/i);
 
-    expect(container.querySelectorAll('img')).toHaveLength(0);
+    const images = container.querySelectorAll('img');
+    expect(images).toHaveLength(1);
+    expect(images[0].getAttribute('alt')).toMatch(/Logo CV Laban Etan Borepile/i);
     expect(container.querySelectorAll('a')).toHaveLength(0);
   });
 });

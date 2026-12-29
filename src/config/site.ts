@@ -60,6 +60,7 @@ export interface TestimoniItem {
   role: string;
   company: string;
   service: string;
+  logo?: LogoItem;
 }
 
 export interface TestimoniSection {
@@ -544,6 +545,12 @@ export const siteConfig: SiteConfig = {
         role: 'Direktur',
         company: 'CV Laban Etan Borepile',
         service: 'Company Profile PDF',
+        logo: {
+          src: '/images/testimonials/cv-laban-etan-borepile.png',
+          width: 1200,
+          height: 1200,
+          alt: 'Logo CV Laban Etan Borepile',
+        },
       },
     ],
   },

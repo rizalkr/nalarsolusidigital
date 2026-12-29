@@ -168,6 +168,12 @@ describe('siteConfig', () => {
     expect(first.company).toBe('CV Laban Etan Borepile');
     expect(first.service).toBe('Company Profile PDF');
     expect(first.quote.length).toBeGreaterThan(0);
+    expect(first.logo).toEqual({
+      src: '/images/testimonials/cv-laban-etan-borepile.png',
+      width: 1200,
+      height: 1200,
+      alt: 'Logo CV Laban Etan Borepile',
+    });
 
     const serialized = JSON.stringify(siteConfig.testimoni);
     const emojiRegex =

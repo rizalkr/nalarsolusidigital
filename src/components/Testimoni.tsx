@@ -1,3 +1,4 @@
+import Image from 'next/image';
 import { Quote } from 'lucide-react';
 import { siteConfig, type TestimoniItem } from '@/config/site';
 
@@ -70,12 +71,25 @@ export function Testimoni({ items = siteConfig.testimoni.items }: TestimoniProps
                 </blockquote>
 
                 <figcaption className="mt-8 pt-6 border-t border-border flex items-center gap-3.5 sm:gap-4">
-                  <div
-                    className="w-11 h-11 rounded-full bg-brand-primary text-white font-semibold text-sm flex items-center justify-center shrink-0 select-none"
-                    aria-hidden="true"
-                  >
-                    {getInitials(item.author)}
-                  </div>
+                  {item.logo ? (
+                    <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-white border border-border p-1.5 shadow-xs flex items-center justify-center shrink-0">
+                      <Image
+                        src={item.logo.src}
+                        alt={item.logo.alt}
+                        width={item.logo.width}
+                        height={item.logo.height}
+                        sizes="(min-width: 640px) 80px, 64px"
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
+                  ) : (
+                    <div
+                      className="w-11 h-11 rounded-full bg-brand-primary text-white font-semibold text-sm flex items-center justify-center shrink-0 select-none"
+                      aria-hidden="true"
+                    >
+                      {getInitials(item.author)}
+                    </div>
+                  )}
                   <div>
                     <cite className="not-italic block text-base sm:text-lg font-bold text-brand-primary">
                       {item.author}
@@ -111,12 +125,25 @@ export function Testimoni({ items = siteConfig.testimoni.items }: TestimoniProps
                 </div>
 
                 <figcaption className="mt-6 pt-5 border-t border-border flex items-center gap-3">
-                  <div
-                    className="w-10 h-10 rounded-full bg-brand-primary text-white font-semibold text-sm flex items-center justify-center shrink-0 select-none"
-                    aria-hidden="true"
-                  >
-                    {getInitials(item.author)}
-                  </div>
+                  {item.logo ? (
+                    <div className="w-14 h-14 rounded-lg bg-white border border-border p-1.5 shadow-xs flex items-center justify-center shrink-0">
+                      <Image
+                        src={item.logo.src}
+                        alt={item.logo.alt}
+                        width={item.logo.width}
+                        height={item.logo.height}
+                        sizes="56px"
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
+                  ) : (
+                    <div
+                      className="w-10 h-10 rounded-full bg-brand-primary text-white font-semibold text-sm flex items-center justify-center shrink-0 select-none"
+                      aria-hidden="true"
+                    >
+                      {getInitials(item.author)}
+                    </div>
+                  )}
                   <div>
                     <cite className="not-italic block text-sm sm:text-base font-bold text-brand-primary">
                       {item.author}
