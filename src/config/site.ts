@@ -53,6 +53,22 @@ export interface CaraKerjaSection {
   steps: WorkflowStep[];
 }
 
+export interface TestimoniItem {
+  id: string;
+  quote: string;
+  author: string;
+  role: string;
+  company: string;
+  service: string;
+}
+
+export interface TestimoniSection {
+  badge: string;
+  title: string;
+  description: string;
+  items: TestimoniItem[];
+}
+
 export interface FaqItem {
   id: string;
   question: string;
@@ -137,6 +153,7 @@ export interface SiteConfig {
   };
   demos: DemoItem[];
   caraKerja: CaraKerjaSection;
+  testimoni: TestimoniSection;
   faq: FaqSection;
   kontak: ContactSection;
   footer: {
@@ -510,6 +527,23 @@ export const siteConfig: SiteConfig = {
         title: 'Pengerjaan Solusi',
         description:
           'Solusi yang disepakati kami kerjakan, kemudian hasilnya ditinjau bersama Anda sebelum digunakan.',
+      },
+    ],
+  },
+  testimoni: {
+    badge: 'TESTIMONI',
+    title: 'Pengalaman Klien Bersama Nalar',
+    description:
+      'Tanggapan langsung dari klien mengenai proses pengerjaan dan hasil layanan Nalar Solusi Digital.',
+    items: [
+      {
+        id: 'cv-laban-etan-borepile',
+        quote:
+          'Penanganan dan pelayanannya cepat serta tepat waktu. Hasil pengerjaannya sesuai dengan harapan kami dan minim revisi.',
+        author: 'Unggul Warsito',
+        role: 'Direktur',
+        company: 'CV Laban Etan Borepile',
+        service: 'Company Profile PDF',
       },
     ],
   },

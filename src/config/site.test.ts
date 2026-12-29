@@ -157,6 +157,28 @@ describe('siteConfig', () => {
     expect(siteConfig.caraKerja.steps[2].title).toBe('Pengerjaan Solusi');
   });
 
+  it('configures testimoni section with Pak Unggul Warsito entry and follows content guardrails', () => {
+    expect(siteConfig.testimoni.badge).toBe('TESTIMONI');
+    expect(siteConfig.testimoni.title).toBe('Pengalaman Klien Bersama Nalar');
+    expect(siteConfig.testimoni.items).toHaveLength(1);
+
+    const first = siteConfig.testimoni.items[0];
+    expect(first.author).toBe('Unggul Warsito');
+    expect(first.role).toBe('Direktur');
+    expect(first.company).toBe('CV Laban Etan Borepile');
+    expect(first.service).toBe('Company Profile PDF');
+    expect(first.quote.length).toBeGreaterThan(0);
+
+    const serialized = JSON.stringify(siteConfig.testimoni);
+    const emojiRegex =
+      /[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\u{1F1E0}-\u{1F1FF}\u{1F600}-\u{1F64F}\u{1F680}-\u{1F6FF}]/u;
+    expect(emojiRegex.test(serialized)).toBe(false);
+    expect(serialized).not.toMatch(/[★☆⭐]/);
+    expect(serialized).not.toMatch(/\b(Rp|IDR)\b/i);
+    expect(serialized).not.toMatch(/siap tender|\bSBU\b/i);
+    expect(serialized).not.toMatch(/gmail/i);
+  });
+
   it('configures contact email and footer templates', () => {
     expect(siteConfig.footer.description).toBe(
       'Membantu usaha lokal menemukan dan mengembangkan solusi digital yang sesuai dengan kebutuhan bisnis.'

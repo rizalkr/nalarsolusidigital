@@ -31,11 +31,15 @@ describe('HomePage (Full Narrative Composition)', () => {
     const caraKerjaSection = container.querySelector('section#cara-kerja');
     expect(caraKerjaSection).toBeInTheDocument();
 
-    // Section 5: FAQ (#faq)
+    // Section 5: Testimoni (#testimoni)
+    const testimoniSection = container.querySelector('section#testimoni');
+    expect(testimoniSection).toBeInTheDocument();
+
+    // Section 6: FAQ (#faq)
     const faqSection = container.querySelector('section#faq');
     expect(faqSection).toBeInTheDocument();
 
-    // Section 6: Kontak (#kontak)
+    // Section 7: Kontak (#kontak)
     const kontakSection = container.querySelector('section#kontak');
     expect(kontakSection).toBeInTheDocument();
     const kontakHeading = screen.getByRole('heading', {
@@ -48,7 +52,7 @@ describe('HomePage (Full Narrative Composition)', () => {
     const footer = container.querySelector('footer');
     expect(footer).toBeInTheDocument();
 
-    // Verify DOM sequence: Header -> Hero -> Services -> Demos -> CaraKerja -> FAQ -> Kontak -> Footer
+    // Verify DOM sequence: Header -> Hero -> Services -> Demos -> CaraKerja -> Testimoni -> FAQ -> Kontak -> Footer
     const sections = Array.from(container.querySelectorAll('header, section, footer'));
     const tagNames = sections.map((el) => {
       if (el.tagName.toLowerCase() === 'header') return 'header';
@@ -62,6 +66,7 @@ describe('HomePage (Full Narrative Composition)', () => {
       'section#layanan',
       'section#demo',
       'section#cara-kerja',
+      'section#testimoni',
       'section#faq',
       'section#kontak',
       'footer',
@@ -78,12 +83,13 @@ describe('HomePage (Full Narrative Composition)', () => {
 
     // Section h2 headings across the full page
     const h2Headings = screen.getAllByRole('heading', { level: 2 });
-    expect(h2Headings.length).toBe(5);
+    expect(h2Headings.length).toBe(6);
     expect(h2Headings[0]).toHaveTextContent(siteConfig.layananSection.title);
     expect(h2Headings[1]).toHaveTextContent('Jelajahi Demo Interaktif');
     expect(h2Headings[2]).toHaveTextContent(siteConfig.caraKerja.title);
-    expect(h2Headings[3]).toHaveTextContent(siteConfig.faq.title);
-    expect(h2Headings[4]).toHaveTextContent(siteConfig.kontak.title);
+    expect(h2Headings[3]).toHaveTextContent(siteConfig.testimoni.title);
+    expect(h2Headings[4]).toHaveTextContent(siteConfig.faq.title);
+    expect(h2Headings[5]).toHaveTextContent(siteConfig.kontak.title);
   });
 
   it('renders the mandatory tagline verbatim in the Hero section and Footer', () => {
